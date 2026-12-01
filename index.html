@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="description" content="AIDC Business Model 平台（6.X AIDC）：麥肯錫結構化 10 分鐘簡報、重繪 SVG 圖解、全域關鍵字搜尋與 60 天強制輪替金鑰管理。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://cowljafosekwvxithwjd.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>AIDC Business Model｜6.X AIDC 商業模式暨知識決策平台</title>
+  <link rel="icon" href="./assets/mark.svg">
+  <link rel="stylesheet" href="./style.css?v=1">
+  <script type="module" src="./app.js?v=1"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要內容</a>
+
+  <header class="topbar">
+    <div class="bound topbar-inner">
+      <a class="brand" href="#home">
+        <img src="./assets/mark.svg" width="38" height="38" alt="">
+        <span>
+          AIDC Business Model
+          <small>6.X AIDC · 商業模式暨團隊決策平台</small>
+        </span>
+      </a>
+      <nav id="nav" class="topnav" aria-label="主要導覽" hidden>
+        <a href="#home">總覽與搜尋</a>
+        <a href="#pillar/6.X.3">6.X.3 商業模式</a>
+        <a href="#architecture">6.X 擴充架構</a>
+        <a href="#notes">團隊備忘</a>
+        <a id="admin-nav" href="#keys" hidden>金鑰管理</a>
+        <button class="btn ghost" id="logout" type="button">登出</button>
+      </nav>
+    </div>
+  </header>
+
+  <aside class="ribbon" id="ribbon">
+    <div class="bound ribbon-inner">
+      <span><b>CONFIDENTIAL</b>　僅限自己與授權團隊成員使用 · 內含對內決策與對外客戶簡報雙版本</span>
+      <span id="validity">存取金鑰有效期：60 天強制輪替</span>
+    </div>
+  </aside>
+
+  <div id="expiry-alert" class="expiry-alert" hidden>
+    <div class="bound expiry-alert-inner">
+      <span id="expiry-alert-text"></span>
+      <a id="expiry-alert-action" href="#keys" hidden>前往金鑰管理換發 →</a>
+    </div>
+  </div>
+
+  <main id="main" tabindex="-1">
+    <section id="gate" class="gate">
+      <div class="bound gate-grid">
+        <div class="gate-copy">
+          <p class="eyebrow">6.X AIDC · EXECUTIVE ACCESS</p>
+          <h1>AIDC Business Model 平台</h1>
+          <p class="intro">
+            以麥肯錫金字塔架構整理台灣 AIDC 商業模式、市場實證、成案門檻與進能服 SPV 能源樞紐戰略，
+            支援 10 分鐘完整簡報、全域關鍵字檢索、團隊協作備忘與 6.X.1–6.X.5 擴充架構。
+          </p>
+          <form id="login" class="login-card">
+            <label for="access-key">授權存取金鑰（每 60 天強制更換）</label>
+            <div class="login-row">
+              <input id="access-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"
+                required maxlength="80" placeholder="請貼上管理員簽發之 abm_ 金鑰">
+              <button class="btn primary" type="submit">驗證並進入</button>
+            </div>
+            <p id="login-message" class="form-msg" role="status">金鑰採 SHA-256 雜湊驗證，自簽發起有效 60 天，到期即停止存取。</p>
+          </form>
+        </div>
+
+        <aside class="gate-tree" aria-label="6.X AIDC 預留擴充架構">
+          <p class="tree-label">平台擴充架構（對應 6.X AIDC 目錄體系）</p>
+          <div class="tree-root">
+            <span class="tree-folder">6.X AIDC</span>
+            <ul>
+              <li><span class="code">6.X.1</span> 台灣市場趨勢 <span class="badge muted">預留擴充</span></li>
+              <li><span class="code">6.X.2</span> 政策法規 <span class="badge muted">預留擴充</span></li>
+              <li class="active"><span class="code">6.X.3</span> 商業模式 <span class="badge teal">已上線 · 2 套 10 分鐘簡報</span></li>
+              <li><span class="code">6.X.4</span> 可行性評估 <span class="badge muted">預留擴充</span></li>
+              <li><span class="code">6.X.5</span> 電力系統架構 <span class="badge muted">預留擴充</span></li>
+            </ul>
+          </div>
+          <p class="tree-footnote">所有簡報內容受 Supabase RLS 與 60 天動態金鑰保護，未驗證前不載入任何內部資料。</p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="screen" class="bound screen" hidden></section>
+  </main>
+
+  <footer class="footer">
+    <div class="bound footer-inner">
+      <span>AIDC Business Model 平台（6.X AIDC）· 進能服內部策略暨客戶提案系統</span>
+      <span>GitHub Pages 靜態前端 ✕ Supabase RLS 安全後端 ✕ 60 天金鑰輪替</span>
+    </div>
+  </footer>
+
+  <noscript>請開啟 JavaScript 以進行金鑰驗證並瀏覽簡報。</noscript>
+</body>
+</html>
