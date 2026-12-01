@@ -274,6 +274,55 @@ body.present-mode .deck-nav-bar a { color: #93C5FD; }
 .arch-card { background: var(--paper); border: 1px solid var(--line); border-top: 4px solid var(--blue); border-radius: 8px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; }
 .arch-card.active { border-top-color: var(--teal); }
 
+/* ---------- 6.X.4 Site Feasibility 5-Column Checklist Workbench ---------- */
+.site-banner {
+  margin: 0 0 22px; background: linear-gradient(110deg, #0A2540 0%, #143D66 100%);
+  color: #fff; border-left: 5px solid var(--lime); border-radius: 8px;
+  padding: 18px 22px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.site-banner h2 { font-family: var(--heading); font-size: 1.22rem; color: #fff; }
+.site-banner p { font-size: 0.88rem; color: #CBD5E1; margin-top: 4px; max-width: 68ch; }
+.site-form-card {
+  background: var(--paper); border: 1px solid var(--line); border-top: 4px solid var(--teal);
+  border-radius: 8px; padding: 20px 22px; margin-bottom: 22px; box-shadow: var(--shadow);
+}
+.site-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.site-form-grid label, .site-cols-input label { display: flex; flex-direction: column; gap: 5px; font-size: 0.82rem; font-weight: 800; color: var(--navy); }
+.site-cols-input { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.site-col-editor { background: var(--wash); border: 1px solid var(--line); border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+.site-col-editor small { font-size: 0.74rem; color: var(--muted); font-weight: 600; line-height: 1.35; }
+.site-cards { display: flex; flex-direction: column; gap: 16px; margin-top: 14px; }
+.site-card {
+  background: var(--paper); border: 1px solid var(--line); border-top: 4px solid var(--blue);
+  border-radius: 8px; padding: 18px 20px; box-shadow: var(--shadow);
+}
+.site-card.verdict-go { border-top-color: var(--teal); }
+.site-card.verdict-conditional { border-top-color: var(--amber); }
+.site-card.verdict-hold { border-top-color: var(--coral); }
+.site-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.site-card-head h3 { font-family: var(--heading); font-size: 1.18rem; color: var(--navy); }
+.site-specs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: 0.82rem; color: var(--muted); }
+.site-five-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.site-pillar-cell {
+  background: var(--wash); border: 1px solid var(--line); border-top: 3px solid #94A3B8;
+  border-radius: 6px; padding: 10px 11px; display: flex; flex-direction: column; gap: 5px;
+}
+.site-pillar-cell.st-green { background: #ECFDF5; border-top-color: var(--teal); }
+.site-pillar-cell.st-yellow { background: #FFFBEB; border-top-color: var(--amber); }
+.site-pillar-cell.st-red { background: #FEF2F2; border-top-color: var(--coral); }
+.site-pillar-cell.st-tbd { background: #F1F5F9; border-top-color: #64748B; }
+.site-pillar-cell .cell-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.site-pillar-cell .cell-name { font-size: 0.8rem; font-weight: 800; color: var(--navy); }
+.site-pillar-cell p { font-size: 0.79rem; color: var(--ink); line-height: 1.45; }
+.site-summary-bar { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }
+@media (max-width: 1080px) {
+  .site-five-grid, .site-cols-input { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .site-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .site-five-grid, .site-cols-input, .site-form-grid { grid-template-columns: 1fr; }
+}
+
 /* ---------- Footer ---------- */
 .footer { background: var(--paper); border-top: 1px solid var(--line); padding-block: 18px; font-size: 0.84rem; color: var(--muted); }
 .footer-inner { display: flex; justify-content: space-between; align-items: center; gap: 8px 20px; flex-wrap: wrap; }

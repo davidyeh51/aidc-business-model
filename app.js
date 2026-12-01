@@ -5,8 +5,13 @@ import {
   KIND_LABELS,
   NOTE_CATEGORIES,
   PILLARS,
+  SITE_COLUMNS,
+  SITE_REGIONS,
+  SITE_STATUSES,
+  SITE_VERDICTS,
+  calcSiteReadiness,
   findDecks,
-} from "./search.js?v=1";
+} from "./search.js?v=2";
 
 const API_URL = "https://cowljafosekwvxithwjd.supabase.co/functions/v1/aidc-business-model";
 
@@ -25,6 +30,7 @@ const state = {
   key: "",
   member: null,
   decks: [],
+  siteCount: 0,
   query: "",
   pillar: "",
   audience: "",
@@ -108,6 +114,7 @@ function clearSession(message = "金鑰採 SHA-256 雜湊驗證，自簽發起�
     key: "",
     member: null,
     decks: [],
+    siteCount: 0,
     query: "",
     pillar: "",
     audience: "",
@@ -130,8 +137,8 @@ loginForm.addEventListener("submit", async (e) => {
   submit.disabled = true;
   loginMessage.textContent = "正在驗證金鑰並載入授權簡報目錄…";
   try {
-    const { member, decks } = await api("catalog", { login: true }, key);
-    Object.assign(state, { key, member, decks });
+    const { member, decks, site_count } = await api("catalog", { login: true }, key);
+    Object.assign(state, { key, member, decks, siteCount: Number(site_count) || 0 });
     loginInput.value = "";
     gate.hidden = true;
     nav.hidden = false;
@@ -366,9 +373,22 @@ function renderHome(fixedPillar = "") {
           [
             [state.decks.length, "已上架會議簡報（套）"],
             [totalSlides, "麥肯錫結構頁數（含重繪 SVG）"],
-            ["5 大支柱", "6.X.1–6.X.5 預留擴充框架"],
+            [`${state.siteCount} 筆`, "Supabase 場址檢核建檔（6.X.4）"],
             [`${state.member.days_remaining} 天`, `目前金鑰剩餘效期（${totalNotes} 則備忘）`],
           ].map(([val, label]) => el("div", { class: "m-item" }, el("strong", {}, val), el("span", {}, label))),
+        )
+      : null,
+    fixedPillar === "6.X.4"
+      ? el(
+          "div",
+          { class: "site-banner" },
+          el(
+            "div",
+            {},
+            el("h2", {}, "台灣 AIDC 選址可行性「五欄紅黃綠燈檢核工作台」"),
+            el("p", {}, "把併網、土地、能效（PUE）、光纖、水資源五欄標準直接串接 Supabase 雲端資料庫；任何候選場址 30 分鐘內完成初判並留存書面查證證據。"),
+          ),
+          el("a", { class: "btn teal", href: "#sites" }, `開啟五欄場址檢核表（${state.siteCount} 筆）→`),
         )
       : null,
     !fixedPillar
@@ -833,6 +853,362 @@ async function renderAllNotes(ticket) {
   );
 }
 
+/* ---------- 6.X.4 Site Feasibility 5-Column Workbench (Supabase) ---------- */
+async function renderSites(ticket) {
+  exitPresentMode();
+  const { sites } = await api("sites.list");
+  if (ticket !== navTicket || !state.key) return;
+
+  let currentSites = [...(sites ?? [])];
+  state.siteCount = currentSites.length;
+  let filterRegion = "";
+  let filterVerdict = "";
+  let editingId = null;
+
+  const feedback = el("p", { class: "form-msg", role: "status" });
+  const metricsWrap = el("div", { class: "metrics-bar" });
+  const listWrap = el("div", { class: "site-cards" });
+
+  // Form inputs
+  const nameInput = el("input", { id: "s-name", maxlength: 120, required: true, placeholder: "例如：桃園大潭工業區 A 地塊（18 MW）" });
+  const regionSelect = el(
+    "select",
+    { id: "s-region" },
+    Object.entries(SITE_REGIONS).map(([k, v]) => el("option", { value: k }, v)),
+  );
+  const mwInput = el("input", { id: "s-mw", type: "number", step: "0.5", min: "0.5", max: "2000", placeholder: "例如：20" });
+  const voltInput = el("input", { id: "s-volt", maxlength: 40, placeholder: "例如：161kV / 69kV / 待查", value: "待查" });
+  const pueInput = el("input", { id: "s-pue", type: "number", step: "0.01", min: "1.00", max: "3.00", placeholder: "例如：1.35" });
+  const verdictSelect = el(
+    "select",
+    { id: "s-verdict" },
+    Object.entries(SITE_VERDICTS).map(([k, v]) => el("option", { value: k }, v.label)),
+  );
+  const summaryInput = el("input", { id: "s-summary", maxlength: 600, placeholder: "整體初判重點、下一步補件窗口或客戶商務備註…" });
+
+  const colControls = Object.fromEntries(
+    SITE_COLUMNS.map((col) => {
+      const statusSel = el(
+        "select",
+        { id: `s-${col.key}-st` },
+        Object.entries(SITE_STATUSES).map(([k, v]) => el("option", { value: k }, v.label)),
+      );
+      statusSel.value = "tbd";
+      const noteInp = el("textarea", {
+        id: `s-${col.key}-note`,
+        maxlength: 300,
+        rows: 2,
+        placeholder: `填寫${col.label}查證依據或待補項目…`,
+      });
+      return [col.key, { statusSel, noteInp }];
+    }),
+  );
+
+  const formHeading = el("h3", { style: "font-family:var(--heading);color:var(--navy);font-size:1.18rem" }, "新增候選場址五欄紅黃綠燈初判（30 分鐘快速檢核）");
+  const submitBtn = el("button", { type: "submit", class: "btn primary" }, "儲存至 Supabase");
+  const cancelEditBtn = btn(
+    "取消編輯",
+    () => resetForm(),
+    { class: "btn ghost", hidden: true },
+  );
+
+  function resetForm() {
+    editingId = null;
+    formHeading.textContent = "新增候選場址五欄紅黃綠燈初判（30 分鐘快速檢核）";
+    submitBtn.textContent = "儲存至 Supabase";
+    cancelEditBtn.hidden = true;
+    nameInput.value = "";
+    regionSelect.value = "north_2km";
+    mwInput.value = "";
+    voltInput.value = "待查";
+    pueInput.value = "";
+    verdictSelect.value = "conditional";
+    summaryInput.value = "";
+    for (const col of SITE_COLUMNS) {
+      colControls[col.key].statusSel.value = "tbd";
+      colControls[col.key].noteInp.value = "";
+    }
+  }
+
+  function loadForEdit(site) {
+    editingId = site.id;
+    formHeading.textContent = `編輯場址檢核：${site.site_name}`;
+    submitBtn.textContent = "更新至 Supabase";
+    cancelEditBtn.hidden = false;
+    nameInput.value = site.site_name ?? "";
+    regionSelect.value = site.region ?? "north_2km";
+    mwInput.value = site.target_mw ?? "";
+    voltInput.value = site.voltage_kv ?? "待查";
+    pueInput.value = site.pue_target ?? "";
+    verdictSelect.value = site.verdict ?? "conditional";
+    summaryInput.value = site.summary_note ?? "";
+    for (const col of SITE_COLUMNS) {
+      colControls[col.key].statusSel.value = site[`${col.key}_status`] ?? "tbd";
+      colControls[col.key].noteInp.value = site[`${col.key}_note`] ?? "";
+    }
+    formCard.scrollIntoView({ behavior: "smooth", block: "start" });
+    nameInput.focus();
+  }
+
+  const formEl = el(
+    "form",
+    {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const payload = {
+          site_name: nameInput.value.trim(),
+          region: regionSelect.value,
+          target_mw: mwInput.value === "" ? null : Number(mwInput.value),
+          voltage_kv: voltInput.value.trim() || "待查",
+          pue_target: pueInput.value === "" ? null : Number(pueInput.value),
+          verdict: verdictSelect.value,
+          summary_note: summaryInput.value.trim(),
+        };
+        for (const col of SITE_COLUMNS) {
+          payload[`${col.key}_status`] = colControls[col.key].statusSel.value;
+          payload[`${col.key}_note`] = colControls[col.key].noteInp.value.trim();
+        }
+        if (!payload.site_name) return;
+
+        submitBtn.disabled = true;
+        feedback.textContent = editingId ? "正在更新場址檢核至 Supabase…" : "正在寫入場址檢核至 Supabase…";
+        try {
+          if (editingId) {
+            const { site } = await api("sites.update", { id: editingId, ...payload });
+            if (ticket !== navTicket) return;
+            currentSites = currentSites.map((s) => (s.id === site.id ? site : s));
+            feedback.textContent = `已更新「${site.site_name}」五欄檢核紀錄。`;
+          } else {
+            const { site } = await api("sites.create", payload);
+            if (ticket !== navTicket) return;
+            currentSites = [site, ...currentSites];
+            state.siteCount = currentSites.length;
+            feedback.textContent = `已新增「${site.site_name}」至 Supabase 場址檢核庫。`;
+          }
+          resetForm();
+          paintSites();
+        } catch (err) {
+          if (err.status === 401) clearSession("金鑰已失效，請重新登入。");
+          else feedback.textContent = "儲存失敗，請檢查欄位數值（MW 須 > 0、PUE 介於 1.0–3.0）後重試。";
+        } finally {
+          submitBtn.disabled = false;
+        }
+      },
+    },
+    el(
+      "div",
+      { class: "site-form-grid" },
+      el("label", { for: "s-name", style: "grid-column:span 2" }, "場址名稱／代號 *", nameInput),
+      el("label", { for: "s-region" }, "台灣電網區位", regionSelect),
+      el("label", { for: "s-verdict" }, "綜合初判結論", verdictSelect),
+      el("label", { for: "s-mw" }, "目標規模（MW）", mwInput),
+      el("label", { for: "s-volt" }, "既有／接入電壓等級", voltInput),
+      el("label", { for: "s-pue" }, "設計 PUE 目標（雲≤1.3／代管≤1.4）", pueInput),
+      el("label", { for: "s-summary" }, "綜合評語與下一步", summaryInput),
+    ),
+    el(
+      "div",
+      { class: "site-cols-input" },
+      SITE_COLUMNS.map((col) =>
+        el(
+          "div",
+          { class: "site-col-editor" },
+          el("label", { for: `s-${col.key}-st` }, col.label, colControls[col.key].statusSel),
+          el("small", {}, col.hint),
+          colControls[col.key].noteInp,
+        ),
+      ),
+    ),
+    el("div", { class: "row-actions", style: "margin-top:14px;align-items:center" }, submitBtn, cancelEditBtn),
+  );
+
+  const formCard = el(
+    "section",
+    { class: "site-form-card" },
+    formHeading,
+    el("p", { style: "font-size:0.86rem;color:var(--muted);margin-top:4px" }, "依據 6.X.4 台灣在地化權重（併網 6／土地 2／能效 PUE 閘門／光纖 2／水資源 1），未取得書面文件之欄位請維持「待查」。"),
+    formEl,
+    feedback,
+  );
+
+  const regionFilter = el(
+    "select",
+    {
+      id: "sf-region",
+      onchange: (e) => {
+        filterRegion = e.target.value;
+        paintSites();
+      },
+    },
+    el("option", { value: "" }, "全部台灣電網區位"),
+    Object.entries(SITE_REGIONS).map(([k, v]) => el("option", { value: k }, v)),
+  );
+
+  const verdictFilter = el(
+    "select",
+    {
+      id: "sf-verdict",
+      onchange: (e) => {
+        filterVerdict = e.target.value;
+        paintSites();
+      },
+    },
+    el("option", { value: "" }, "全部初判結論"),
+    Object.entries(SITE_VERDICTS).map(([k, v]) => el("option", { value: k }, v.label)),
+  );
+
+  function paintSites() {
+    const goCount = currentSites.filter((s) => s.verdict === "go").length;
+    const condCount = currentSites.filter((s) => s.verdict === "conditional").length;
+    const holdCount = currentSites.filter((s) => s.verdict === "hold").length;
+
+    metricsWrap.replaceChildren(
+      ...[
+        [currentSites.length, "已建檔候選與參照場址（筆）"],
+        [goCount, "可進下一階段（綠燈優先）"],
+        [condCount, "待補資料／條件推進"],
+        [holdCount, "暫緩／需重大補強"],
+      ].map(([v, l]) => el("div", { class: "m-item" }, el("strong", {}, v), el("span", {}, l))),
+    );
+
+    const filtered = currentSites.filter(
+      (s) => (!filterRegion || s.region === filterRegion) && (!filterVerdict || s.verdict === filterVerdict),
+    );
+
+    if (!filtered.length) {
+      listWrap.replaceChildren(
+        el("div", { class: "empty-box" }, el("h3", {}, "查無符合篩選條件的場址"), el("p", {}, "請切換區位或初判條件，或於上方表單新增候選場址。")),
+      );
+      return;
+    }
+
+    listWrap.replaceChildren(
+      ...filtered.map((site) => {
+        const verdictInfo = SITE_VERDICTS[site.verdict] ?? { label: site.verdict, badge: "slate" };
+        const readiness = calcSiteReadiness(site);
+        const canModify = state.member.role === "admin" || site.created_by_key_id === state.member.id;
+
+        return el(
+          "article",
+          { class: `site-card verdict-${site.verdict}` },
+          el(
+            "div",
+            { class: "site-card-head" },
+            el(
+              "div",
+              {},
+              el(
+                "div",
+                { class: "deck-card-meta", style: "margin-bottom:6px" },
+                el("span", { class: `badge ${verdictInfo.badge}` }, verdictInfo.label),
+                el("span", { class: "badge blue" }, SITE_REGIONS[site.region] ?? site.region),
+                site.is_template ? el("span", { class: "badge slate" }, "6.X.4 盤點範本") : el("span", { class: "badge teal" }, "專案建檔"),
+                readiness.redCount > 0 ? el("span", { class: "badge coral" }, `${readiness.redCount} 項紅燈`) : null,
+                readiness.pct !== null
+                  ? el("span", { class: "badge slate" }, `已查核加權準備度 ${readiness.pct}%（證據覆蓋 ${readiness.coveragePct}%）`)
+                  : el("span", { class: "badge slate" }, "尚無已查核欄位"),
+              ),
+              el("h3", {}, site.site_name),
+              el(
+                "div",
+                { class: "site-specs" },
+                el("span", {}, `目標規模：${site.target_mw != null ? `${site.target_mw} MW` : "待定"}`),
+                el("span", {}, `｜電壓等級：${site.voltage_kv || "待查"}`),
+                el("span", {}, `｜PUE 目標：${site.pue_target != null ? site.pue_target : "待定"}`),
+              ),
+            ),
+            canModify
+              ? el(
+                  "div",
+                  { class: "row-actions" },
+                  btn("編輯", () => loadForEdit(site), { class: "btn sm" }),
+                  btn(
+                    "刪除",
+                    async () => {
+                      if (!window.confirm(`確定刪除場址「${site.site_name}」嗎？`)) return;
+                      try {
+                        await api("sites.delete", { id: site.id });
+                        currentSites = currentSites.filter((item) => item.id !== site.id);
+                        state.siteCount = currentSites.length;
+                        if (editingId === site.id) resetForm();
+                        paintSites();
+                        feedback.textContent = `已刪除「${site.site_name}」。`;
+                      } catch {
+                        feedback.textContent = "刪除失敗，請重試。";
+                      }
+                    },
+                    { class: "btn sm danger" },
+                  ),
+                )
+              : null,
+          ),
+          el(
+            "div",
+            { class: "site-five-grid" },
+            SITE_COLUMNS.map((col) => {
+              const st = site[`${col.key}_status`] || "tbd";
+              const stInfo = SITE_STATUSES[st] ?? SITE_STATUSES.tbd;
+              const note = site[`${col.key}_note`] || "尚無備註（待補書面證據）";
+              return el(
+                "div",
+                { class: `site-pillar-cell st-${st}` },
+                el(
+                  "div",
+                  { class: "cell-top" },
+                  el("span", { class: "cell-name" }, col.label),
+                  el("span", { class: `badge ${stInfo.badge}` }, stInfo.short),
+                ),
+                el("p", {}, note),
+              );
+            }),
+          ),
+          el(
+            "div",
+            { class: "site-summary-bar" },
+            el("span", {}, site.summary_note || "—"),
+            el("span", {}, `建檔人：${site.owner_label} ｜ 更新：${formatDateTime(site.updated_at)}`),
+          ),
+        );
+      }),
+    );
+  }
+
+  screen.replaceChildren(
+    el(
+      "div",
+      { class: "page-head" },
+      el(
+        "div",
+        {},
+        el("p", { class: "eyebrow" }, "6.X.4 FEASIBILITY WORKBENCH · SUPABASE SYNC"),
+        el("h1", { tabindex: "-1" }, "台灣 AIDC 選址可行性「五欄紅黃綠燈檢核表」"),
+        el("p", { class: "intro" }, "對應 6.X.4 知識庫高優先級工具：以併網（權重 6）、土地（2）、能效 PUE 閘門、光纖（2）、水資源（1）五欄標準，30 分鐘內完成場址初判並同步保存於 Supabase。"),
+      ),
+      el(
+        "div",
+        { class: "row-actions" },
+        el("a", { class: "btn", href: "#pillar/6.X.4" }, "← 返回 6.X.4 簡報"),
+        btn("列印 / PDF", () => window.print(), { class: "btn teal" }),
+      ),
+    ),
+    metricsWrap,
+    formCard,
+    el(
+      "div",
+      { class: "search-panel", style: "margin-bottom:14px" },
+      el(
+        "div",
+        { class: "filters-row", style: "grid-template-columns:1fr 1fr" },
+        el("label", { for: "sf-region" }, "依台灣電網區位篩選", regionFilter),
+        el("label", { for: "sf-verdict" }, "依綜合初判篩選", verdictFilter),
+      ),
+    ),
+    listWrap,
+  );
+
+  paintSites();
+}
+
 /* ---------- Admin 60-Day Key Management Console ---------- */
 async function renderKeys(ticket) {
   exitPresentMode();
@@ -864,6 +1240,9 @@ async function renderKeys(ticket) {
     key_revoke: "撤銷金鑰",
     note_create: "新增團隊備忘",
     note_delete: "刪除團隊備忘",
+    site_create: "新增場址檢核",
+    site_update: "更新場址檢核",
+    site_delete: "刪除場址檢核",
   };
 
   function paintTables(keyRows, logRows) {
@@ -1045,12 +1424,15 @@ async function render() {
   const activeKey = state.key;
   const hash = location.hash.slice(1) || "home";
 
+  const deckMatch = hash.match(/^deck\/([a-z0-9-]{3,64})(?:\/(\d+))?$/);
+  const currentDeckPillar = deckMatch ? state.decks.find((d) => d.id === deckMatch[1])?.pillar : "";
+
   for (const a of nav.querySelectorAll("a")) {
     const h = a.getAttribute("href").slice(1);
     const active =
       (h === "home" && (hash === "home" || hash === "")) ||
       (h === hash) ||
-      (h === "pillar/6.X.3" && hash.startsWith("deck/"));
+      (currentDeckPillar && h === `pillar/${currentDeckPillar}`);
     if (active) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
@@ -1063,6 +1445,9 @@ async function render() {
       }
       screen.replaceChildren(el("div", { class: "empty-box" }, el("p", {}, "正在載入金鑰與稽核紀錄…")));
       await renderKeys(ticket);
+    } else if (hash === "sites") {
+      screen.replaceChildren(el("div", { class: "empty-box" }, el("p", {}, "正在從 Supabase 載入台灣 AIDC 場址五欄檢核表…")));
+      await renderSites(ticket);
     } else if (hash === "architecture") {
       renderArchitecture();
     } else if (hash === "notes") {

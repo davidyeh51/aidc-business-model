@@ -23,8 +23,8 @@ export const PILLARS = [
   {
     code: "6.X.4",
     name: "可行性評估",
-    desc: "場址併網初評、六項選址矩陣、同案址模型 A/B 與 IRR 敏感度評估。",
-    planned: true,
+    desc: "BNEF 五大支柱在地化、台灣 3GW 核供漏斗真相、大潭／協和 2 公里鬆綁、PUE 法規與五欄紅黃綠燈場址檢核表。",
+    planned: false,
   },
   {
     code: "6.X.5",
@@ -62,15 +62,69 @@ export const NOTE_CATEGORIES = {
 export const HOT_KEYWORDS = [
   "4.7 元",
   "SPV",
-  "四種",
-  "250 元",
-  "4,560",
-  "18 個月",
-  "變壓器",
+  "選址",
+  "五大支柱",
+  "3,033MW",
+  "大潭",
+  "PUE",
+  "五欄檢核表",
+  "東南亞",
   "用電大戶",
-  "模型 A",
   "客戶提案",
 ];
+
+export const SITE_REGIONS = {
+  north_2km: "北部（大潭／協和 2 公里內）",
+  north_other: "桃園以北（非 2 公里管制區）",
+  central: "中部（中科／彰濱等）",
+  south: "南部（南科／高雄亞灣等）",
+  east_island: "東部／離島",
+};
+
+export const SITE_STATUSES = {
+  green: { label: "綠燈｜條件到位", short: "綠燈", badge: "teal", score: 1.0 },
+  yellow: { label: "黃燈｜需工程／法規補強", short: "黃燈", badge: "amber", score: 0.5 },
+  red: { label: "紅燈｜觸及硬門檻", short: "紅燈", badge: "coral", score: 0.0 },
+  tbd: { label: "待查｜尚無書面證據", short: "待查", badge: "slate", score: null },
+};
+
+export const SITE_VERDICTS = {
+  go: { label: "可進下一階段", badge: "teal" },
+  conditional: { label: "待補資料／條件推進", badge: "amber" },
+  hold: { label: "暫緩／需重大補強", badge: "coral" },
+};
+
+export const SITE_COLUMNS = [
+  { key: "grid", label: "① 併網（權重 6）", weight: 6, hint: "台電同意核供函／69kV+ 變電所距離／北部 2km" },
+  { key: "land", label: "② 土地（權重 2）", weight: 2, hint: "工業或科學園區／分區／環評細目／鄰避" },
+  { key: "pue", label: "③ 能效（PUE 閘門）", weight: 2, hint: "能源使用說明書 PUE ≤1.3(雲) / ≤1.4(代管)＋10% 綠電" },
+  { key: "fiber", label: "④ 光纖（權重 2）", weight: 2, hint: "多電信物理雙路由／近 TWIX・TPIX・海纜" },
+  { key: "water", label: "⑤ 水資源（權重 1）", weight: 1, hint: "工業用水／再生水備援／枯水期與閉迴路液冷" },
+];
+
+export function calcSiteReadiness(site) {
+  let verifiedWeight = 0;
+  let earnedWeight = 0;
+  let redCount = 0;
+  let tbdCount = 0;
+  for (const col of SITE_COLUMNS) {
+    const st = site[`${col.key}_status`];
+    if (st === "red") redCount += 1;
+    if (st === "tbd") {
+      tbdCount += 1;
+      continue;
+    }
+    const info = SITE_STATUSES[st];
+    if (info && info.score !== null) {
+      verifiedWeight += col.weight;
+      earnedWeight += col.weight * info.score;
+    }
+  }
+  const totalWeight = SITE_COLUMNS.reduce((s, c) => s + c.weight, 0);
+  const pct = verifiedWeight ? Math.round((earnedWeight / verifiedWeight) * 100) : null;
+  const coveragePct = Math.round((verifiedWeight / totalWeight) * 100);
+  return { pct, coveragePct, redCount, tbdCount };
+}
 
 function extractSnippet(text, terms) {
   if (!text) return "";
