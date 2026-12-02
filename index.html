@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow">
-  <meta name="description" content="AIDC Business Model 平台（6.X AIDC）：麥肯錫結構化 10 分鐘簡報、重繪 SVG 圖解、全域關鍵字搜尋與 60 天強制輪替金鑰管理。">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://cowljafosekwvxithwjd.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="description" content="AIDC Business Model 平台（6.X AIDC）：麥肯錫結構化 10 分鐘簡報、重繪 SVG 圖解、全域關鍵字搜尋、五欄場址檢核表與單一帳號管理平台整合。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; img-src 'self' data:; connect-src https://cowljafosekwvxithwjd.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>AIDC Business Model｜6.X AIDC 商業模式・可行性評估暨決策平台</title>
   <link rel="icon" href="./assets/mark.svg">
-  <link rel="stylesheet" href="./style.css?v=2">
-  <script type="module" src="./app.js?v=2"></script>
+  <link rel="stylesheet" href="./style.css?v=3">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script type="module" src="./app.js?v=3"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳到主要內容</a>
@@ -31,7 +32,7 @@
         <a href="#sites">場址檢核表</a>
         <a href="#architecture">6.X 擴充架構</a>
         <a href="#notes">團隊備忘</a>
-        <a id="admin-nav" href="#keys" hidden>金鑰管理</a>
+        <a id="admin-nav" href="https://davidyeh51.github.io/account-admin/" target="_blank" rel="noopener noreferrer" hidden>帳號管理平台 ↗</a>
         <button class="btn ghost" id="logout" type="button">登出</button>
       </nav>
     </div>
@@ -39,15 +40,15 @@
 
   <aside class="ribbon" id="ribbon">
     <div class="bound ribbon-inner">
-      <span><b>CONFIDENTIAL</b>　僅限自己與授權團隊成員使用 · 內含對內決策與對外客戶簡報雙版本</span>
-      <span id="validity">存取金鑰有效期：60 天強制輪替</span>
+      <span><b>CONFIDENTIAL</b>　已取消管理員金鑰 · 管理者（davidyeh@acmepointes.com）與團隊請登入驗證</span>
+      <span id="validity">單一帳號管理平台整合 · 團隊金鑰有效期 60 天</span>
     </div>
   </aside>
 
   <div id="expiry-alert" class="expiry-alert" hidden>
     <div class="bound expiry-alert-inner">
       <span id="expiry-alert-text"></span>
-      <a id="expiry-alert-action" href="#keys" hidden>前往金鑰管理換發 →</a>
+      <a href="https://davidyeh51.github.io/account-admin/" target="_blank" rel="noopener noreferrer">請管理者於單一帳號管理平台換發 →</a>
     </div>
   </div>
 
@@ -61,15 +62,34 @@
             以麥肯錫金字塔架構整理台灣 AIDC 商業模式（6.X.3）與可行性評估（6.X.4），涵蓋對內策略對齊與對外客戶提案雙版本，
             並內建 Supabase 五欄紅黃綠燈場址檢核表、全域關鍵字檢索、團隊協作備忘與 6.X.1–6.X.5 擴充架構。
           </p>
-          <form id="login" class="login-card">
-            <label for="access-key">授權存取金鑰（每 60 天強制更換）</label>
-            <div class="login-row">
-              <input id="access-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"
-                required maxlength="80" placeholder="請貼上管理員簽發之 abm_ 金鑰">
-              <button class="btn primary" type="submit">驗證並進入</button>
+
+          <div class="login-card">
+            <div class="auth-tabs" role="tablist" aria-label="登入方式">
+              <button id="tab-account" type="button" class="auth-tab active" role="tab" aria-selected="true">帳號密碼登入（管理者／成員）</button>
+              <button id="tab-key" type="button" class="auth-tab" role="tab" aria-selected="false">團隊 60 天金鑰登入</button>
             </div>
-            <p id="login-message" class="form-msg" role="status">金鑰採 SHA-256 雜湊驗證，自簽發起有效 60 天，到期即停止存取。</p>
-          </form>
+
+            <form id="login-account" class="auth-panel">
+              <label for="auth-email">帳號 Email（管理者：davidyeh@acmepointes.com）</label>
+              <input id="auth-email" type="email" autocomplete="username" required value="davidyeh@acmepointes.com">
+              <label for="auth-password" style="margin-top:10px">登入密碼</label>
+              <div class="login-row">
+                <input id="auth-password" type="password" autocomplete="current-password" required placeholder="請輸入帳號密碼">
+                <button class="btn primary" type="submit">帳號登入</button>
+              </div>
+            </form>
+
+            <form id="login" class="auth-panel" hidden>
+              <label for="access-key">團隊成員 60 天存取金鑰（已取消管理員金鑰）</label>
+              <div class="login-row">
+                <input id="access-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"
+                  required maxlength="80" placeholder="請貼上單一帳號管理平台簽發之 abm_ 金鑰">
+                <button class="btn primary" type="submit">金鑰登入</button>
+              </div>
+            </form>
+
+            <p id="login-message" class="form-msg" role="status">管理者請直接使用 Email + 密碼登入；團隊成員金鑰由單一帳號管理平台統一簽發（60 天換發一次）。</p>
+          </div>
         </div>
 
         <aside class="gate-tree" aria-label="6.X AIDC 預留擴充架構">
@@ -84,7 +104,7 @@
               <li><span class="code">6.X.5</span> 電力系統架構 <span class="badge muted">預留擴充</span></li>
             </ul>
           </div>
-          <p class="tree-footnote">所有簡報內容受 Supabase RLS 與 60 天動態金鑰保護，未驗證前不載入任何內部資料。</p>
+          <p class="tree-footnote">由「<a href="https://davidyeh51.github.io/account-admin/" target="_blank" rel="noopener noreferrer" style="color:#A1CE39">GitHub 單一帳號管理平台</a>」統一控管權限（固定管理者：davidyeh@acmepointes.com）。</p>
         </aside>
       </div>
     </section>
@@ -95,10 +115,10 @@
   <footer class="footer">
     <div class="bound footer-inner">
       <span>AIDC Business Model 平台（6.X AIDC）· 進能服內部策略暨客戶提案系統</span>
-      <span>GitHub Pages 靜態前端 ✕ Supabase RLS 安全後端 ✕ 60 天金鑰輪替</span>
+      <span>GitHub Pages ✕ Supabase Auth ✕ 單一帳號管理平台</span>
     </div>
   </footer>
 
-  <noscript>請開啟 JavaScript 以進行金鑰驗證並瀏覽簡報。</noscript>
+  <noscript>請開啟 JavaScript 以進行登入驗證並瀏覽簡報。</noscript>
 </body>
 </html>

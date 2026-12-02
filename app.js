@@ -1,33 +1,39 @@
 import {
   AUDIENCES,
   HOT_KEYWORDS,
-  KEY_AUDIENCES,
   KIND_LABELS,
   NOTE_CATEGORIES,
   PILLARS,
-  SITE_COLUMNS,
-  SITE_REGIONS,
-  SITE_STATUSES,
-  SITE_VERDICTS,
-  calcSiteReadiness,
   findDecks,
-} from "./search.js?v=2";
+} from "./search.js?v=1";
 
-const API_URL = "https://cowljafosekwvxithwjd.supabase.co/functions/v1/aidc-business-model";
+const SUPABASE_URL = "https://cowljafosekwvxithwjd.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNvd2xqYWZvc2Vrd3Z4aXRod2pkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2NTYzODcsImV4cCI6MjA5NDIzMjM4N30.c8YXP7EXDeTOw-mJEmnYZ_DJeZv6Qt6HVDzEf8J2K_I";
+const API_URL = `${SUPABASE_URL}/functions/v1/aidc-business-model`;
+const ACCOUNT_ADMIN_URL = "https://davidyeh51.github.io/account-admin/";
+
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true },
+});
 
 const gate = document.querySelector("#gate");
 const screen = document.querySelector("#screen");
 const nav = document.querySelector("#nav");
-const loginForm = document.querySelector("#login");
-const loginInput = document.querySelector("#access-key");
+const tabAccount = document.querySelector("#tab-account");
+const tabKey = document.querySelector("#tab-key");
+const accountForm = document.querySelector("#login-account");
+const authEmail = document.querySelector("#auth-email");
+const authPassword = document.querySelector("#auth-password");
+const keyForm = document.querySelector("#login");
+const keyInput = document.querySelector("#access-key");
 const loginMessage = document.querySelector("#login-message");
 const validityEl = document.querySelector("#validity");
 const expiryAlert = document.querySelector("#expiry-alert");
 const expiryAlertText = document.querySelector("#expiry-alert-text");
-const expiryAlertAction = document.querySelector("#expiry-alert-action");
 
 const state = {
-  key: "",
+  token: "",
+  authType: "",
   member: null,
   decks: [],
   siteCount: 0,
@@ -67,7 +73,19 @@ const formatDateTime = (iso) =>
 
 const deckRoute = (id, page = 1) => `#deck/${id}/${page}`;
 
-async function api(action, payload = {}, key = state.key) {
+async function getActiveBearer() {
+  if (state.authType === "supabase_auth") {
+    const { data: { session } } = await sb.auth.getSession();
+    if (session?.access_token) {
+      state.token = session.access_token;
+      return session.access_token;
+    }
+  }
+  return state.token;
+}
+
+async function api(action, payload = {}, explicitToken = null) {
+  const token = explicitToken ?? (await getActiveBearer());
   const response = await fetch(API_URL, {
     method: "POST",
     cache: "no-store",
@@ -75,7 +93,7 @@ async function api(action, payload = {}, key = state.key) {
     signal: AbortSignal.timeout(15000),
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${key}`,
+      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify({ ...payload, action }),
   });
@@ -87,15 +105,19 @@ async function api(action, payload = {}, key = state.key) {
 
 function updateValidityUI(member) {
   if (!member) {
-    validityEl.textContent = "存取金鑰有效期：60 天強制輪替";
+    validityEl.textContent = "單一帳號管理平台整合 · 團隊金鑰有效期 60 天";
+    expiryAlert.hidden = true;
+    return;
+  }
+  if (member.auth_type === "supabase_auth") {
+    validityEl.textContent = `帳號登入：${member.label}（${member.email} · ${member.role === "admin" ? "系統管理者" : "授權成員"}）`;
     expiryAlert.hidden = true;
     return;
   }
   const days = member.days_remaining ?? 0;
-  validityEl.textContent = `持有人：${member.label} ｜ 金鑰到期（台北）：${formatDateTime(member.expires_at)}（剩餘 ${days} 天）`;
+  validityEl.textContent = `團隊金鑰：${member.label} ｜ 到期（台北）：${formatDateTime(member.expires_at)}（剩餘 ${days} 天）`;
   if (days <= 14) {
-    expiryAlertText.textContent = `⚠ 提醒：您目前的存取金鑰將於 ${days} 天後到期（${formatDateTime(member.expires_at)}），依安全規範每 60 天須換發一次。`;
-    expiryAlertAction.hidden = member.role !== "admin";
+    expiryAlertText.textContent = `⚠ 提醒：您的團隊閱讀金鑰將於 ${days} 天後到期（${formatDateTime(member.expires_at)}），請管理者至單一帳號管理平台換發。`;
     expiryAlert.hidden = false;
   } else {
     expiryAlert.hidden = true;
@@ -107,14 +129,18 @@ function exitPresentMode() {
   document.body.classList.remove("present-mode");
 }
 
-function clearSession(message = "金鑰採 SHA-256 雜湊驗證，自簽發起有效 60 天，到期即停止存取。") {
+async function clearSession(message = "管理者請使用 Email + 密碼登入；團隊成員金鑰由單一帳號管理平台統一簽發。") {
   navTicket += 1;
   exitPresentMode();
+  if (state.authType === "supabase_auth") {
+    await sb.auth.signOut().catch(() => {});
+  }
   Object.assign(state, {
-    key: "",
+    token: "",
+    authType: "",
     member: null,
     decks: [],
-    siteCount: 0,
+  siteCount: 0,
     query: "",
     pillar: "",
     audience: "",
@@ -125,32 +151,84 @@ function clearSession(message = "金鑰採 SHA-256 雜湊驗證，自簽發起�
   nav.hidden = true;
   updateValidityUI(null);
   gate.hidden = false;
-  loginInput.value = "";
+  keyInput.value = "";
+  authPassword.value = "";
   loginMessage.textContent = message;
-  loginInput.focus();
 }
 
-loginForm.addEventListener("submit", async (e) => {
+tabAccount.addEventListener("click", () => {
+  tabAccount.classList.add("active");
+  tabKey.classList.remove("active");
+  tabAccount.setAttribute("aria-selected", "true");
+  tabKey.setAttribute("aria-selected", "false");
+  accountForm.hidden = false;
+  keyForm.hidden = true;
+  loginMessage.textContent = "管理者（davidyeh@acmepointes.com）與已建立帳號之團隊成員請由此登入。";
+});
+
+tabKey.addEventListener("click", () => {
+  tabKey.classList.add("active");
+  tabAccount.classList.remove("active");
+  tabKey.setAttribute("aria-selected", "true");
+  tabAccount.setAttribute("aria-selected", "false");
+  keyForm.hidden = false;
+  accountForm.hidden = true;
+  loginMessage.textContent = "已取消管理員金鑰；此入口僅限團隊成員使用 60 天閱讀金鑰。";
+});
+
+async function completeLogin(token, authType, isFreshLogin = true) {
+  const { member, decks, site_count } = await api("catalog", { login: isFreshLogin }, token);
+  Object.assign(state, { token, authType, member, decks, siteCount: Number(site_count) || 0 });
+  gate.hidden = true;
+  nav.hidden = false;
+  screen.hidden = false;
+  document.querySelector("#admin-nav").hidden = member.role !== "admin";
+  updateValidityUI(member);
+  render();
+}
+
+accountForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const submit = loginForm.querySelector("button");
-  const key = loginInput.value.trim();
+  const submit = accountForm.querySelector("button");
   submit.disabled = true;
-  loginMessage.textContent = "正在驗證金鑰並載入授權簡報目錄…";
+  loginMessage.textContent = "正在驗證帳號與權限…";
   try {
-    const { member, decks, site_count } = await api("catalog", { login: true }, key);
-    Object.assign(state, { key, member, decks, siteCount: Number(site_count) || 0 });
-    loginInput.value = "";
-    gate.hidden = true;
-    nav.hidden = false;
-    screen.hidden = false;
-    document.querySelector("#admin-nav").hidden = member.role !== "admin";
-    updateValidityUI(member);
-    render();
+    const { data, error } = await sb.auth.signInWithPassword({
+      email: authEmail.value.trim().toLowerCase(),
+      password: authPassword.value,
+    });
+    if (error) {
+      loginMessage.textContent = error.message === "Invalid login credentials" ? "帳號或密碼錯誤。" : error.message;
+      return;
+    }
+    authPassword.value = "";
+    await completeLogin(data.session.access_token, "supabase_auth", true);
+  } catch (err) {
+    if (err.status === 401) {
+      await sb.auth.signOut().catch(() => {});
+      loginMessage.textContent = "此帳號尚未在本平台授權名單內，請聯繫管理者於「單一帳號管理平台」開通。";
+    } else {
+      loginMessage.textContent = "暫時無法連線至驗證服務，請稍後重試。";
+    }
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+keyForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const submit = keyForm.querySelector("button");
+  const key = keyInput.value.trim();
+  submit.disabled = true;
+  loginMessage.textContent = "正在驗證團隊 60 天金鑰…";
+  try {
+    await completeLogin(key, "key_60d", true);
+    keyInput.value = "";
   } catch (err) {
     loginMessage.textContent =
       err.status === 401
-        ? "金鑰無效、已撤銷或超過 60 天效期。請向管理員申請換發新金鑰。"
-        : "暫時無法連線至 Supabase 驗證服務，請稍後重試。";
+        ? "金鑰無效、已撤銷、超過 60 天效期，或為已停用之管理員金鑰。"
+        : "暫時無法連線至驗證服務，請稍後重試。";
   } finally {
     submit.disabled = false;
   }
@@ -158,26 +236,21 @@ loginForm.addEventListener("submit", async (e) => {
 
 document.querySelector("#logout").addEventListener("click", () => {
   location.hash = "home";
-  clearSession("已安全登出。本系統不保留瀏覽器金鑰快取，下次進入須重新驗證。");
+  clearSession("已安全登出。");
 });
 
 async function checkSession() {
-  if (!state.key) return;
-  const activeKey = state.key;
-  if (new Date(state.member.expires_at).getTime() <= Date.now()) {
-    clearSession("金鑰已超過 60 天效期。請使用新金鑰重新登入。");
+  if (!state.token) return;
+  if (state.member?.expires_at && new Date(state.member.expires_at).getTime() <= Date.now()) {
+    clearSession("金鑰已超過 60 天效期，請向管理者取得新換發金鑰。");
     return;
   }
   try {
-    const { member } = await api("session", {}, activeKey);
-    if (state.key === activeKey) {
-      state.member = member;
-      updateValidityUI(member);
-    }
+    const { member } = await api("session");
+    state.member = member;
+    updateValidityUI(member);
   } catch (err) {
-    if (state.key === activeKey && err.status === 401) {
-      clearSession("金鑰已失效或遭撤銷。請使用管理員新換發之金鑰登入。");
-    }
+    if (err.status === 401) clearSession("登入憑證已失效或遭停用，請重新登入。");
   }
 }
 
@@ -190,18 +263,13 @@ function openZoomModal(src, title) {
     modal.remove();
     document.removeEventListener("keydown", onEsc);
   };
-  const onEsc = (e) => {
-    if (e.key === "Escape") close();
-  };
+  const onEsc = (e) => { if (e.key === "Escape") close(); };
   const modal = el(
     "div",
     { class: "zoom-modal", role: "dialog", "aria-modal": "true", onclick: (e) => { if (e.target === modal) close(); } },
-    el(
-      "div",
-      { class: "zoom-inner" },
+    el("div", { class: "zoom-inner" },
       el("div", { class: "zoom-head" }, el("strong", {}, title), btn("關閉放大", close, { class: "btn sm" })),
-      el("img", { src, alt: title }),
-    ),
+      el("img", { src, alt: title })),
   );
   document.addEventListener("keydown", onEsc);
   document.body.append(modal);
@@ -246,16 +314,9 @@ function renderHome(fixedPillar = "") {
             "p",
             {},
             pObj && !state.query
-              ? `本章節已於 6.X AIDC 架構中完成預留（範圍：${pObj.desc}）。未來新增本類會議簡報時，只需將符合格式之 JSON 透過管理端寫入 Supabase「aidc_bm_decks」資料表並指定 pillar: "${pObj.code}"，首頁、搜尋與直達連結將自動更新。`
+              ? `本章節已於 6.X AIDC 架構中完成預留（範圍：${pObj.desc}）。未來新增本類會議簡報時，只需將符合格式之 JSON 寫入 Supabase「aidc_bm_decks」資料表並指定 pillar: "${pObj.code}"，首頁、搜尋與直達連結將自動更新。`
               : "目前搜尋條件沒有對應結果。建議嘗試熱門關鍵字（如「4.7 元」、「SPV」、「250 元」、「模型 A」）或切換至全部章節。",
           ),
-          pObj && !state.query
-            ? el(
-                "pre",
-                { class: "code-hint" },
-                `{ "id": "meeting-2026-xx", "pillar": "${pObj.code}", "pillar_name": "${pObj.name}", "date": "2026-12-XX", "slides": [/* 600s 麥肯錫 10 分鐘結構 */] }`,
-              )
-            : null,
         ),
       );
       return;
@@ -282,12 +343,7 @@ function renderHome(fixedPillar = "") {
             el("p", { class: "subtitle" }, deck.subtitle),
             el("p", { class: "summary" }, deck.summary),
             matchPage >= 0
-              ? el(
-                  "div",
-                  { class: "match-box" },
-                  el("strong", {}, `命中第 ${targetPage} 頁（${deck.slides[matchPage].title}）：`),
-                  snippet,
-                )
+              ? el("div", { class: "match-box" }, el("strong", {}, `命中第 ${targetPage} 頁（${deck.slides[matchPage].title}）：`), snippet)
               : null,
             el("div", { class: "deck-card-tags" }, (deck.tags ?? []).slice(0, 6).map((t) => el("span", { class: "badge slate" }, `#${t}`))),
             el(
@@ -347,6 +403,10 @@ function renderHome(fixedPillar = "") {
   );
   audienceSelect.value = state.audience;
 
+  const authSummary = state.member.auth_type === "supabase_auth"
+    ? ["帳號登入", `權限：${state.member.role === "admin" ? "管理者" : "成員"}（${totalNotes} 則備忘）`]
+    : [`${state.member.days_remaining} 天`, `團隊金鑰剩餘效期（${totalNotes} 則備忘）`];
+
   screen.replaceChildren(
     el(
       "div",
@@ -356,13 +416,7 @@ function renderHome(fixedPillar = "") {
         {},
         el("p", { class: "eyebrow" }, fixedPillar ? `${pillarInfo?.code} ${pillarInfo?.name}` : "6.X AIDC · 知識與簡報指揮中樞"),
         el("h1", { tabindex: "-1" }, fixedPillar ? `${pillarInfo?.code} ${pillarInfo?.name}` : "AIDC Business Model 總覽"),
-        el(
-          "p",
-          { class: "intro" },
-          fixedPillar
-            ? pillarInfo?.desc
-            : "以麥肯錫金字塔方法整理 10 分鐘完整簡報與重繪 SVG 圖解，涵蓋對內策略對齊與對外客戶提案，並預留 6.X.1–6.X.5 完整擴充框架。",
-        ),
+        el("p", { class: "intro" }, fixedPillar ? pillarInfo?.desc : "以麥肯錫金字塔方法整理 10 分鐘完整簡報與重繪 SVG 圖解，涵蓋對內策略對齊與對外客戶提案，並預留 6.X.1–6.X.5 完整擴充框架。"),
       ),
       fixedPillar ? el("a", { class: "btn", href: "#home" }, "← 返回 6.X 總覽") : null,
     ),
@@ -373,34 +427,17 @@ function renderHome(fixedPillar = "") {
           [
             [state.decks.length, "已上架會議簡報（套）"],
             [totalSlides, "麥肯錫結構頁數（含重繪 SVG）"],
+            ["5 大支柱", "6.X.1–6.X.5 預留擴充框架"],
             [`${state.siteCount} 筆`, "Supabase 場址檢核建檔（6.X.4）"],
-            [`${state.member.days_remaining} 天`, `目前金鑰剩餘效期（${totalNotes} 則備忘）`],
+            authSummary,
           ].map(([val, label]) => el("div", { class: "m-item" }, el("strong", {}, val), el("span", {}, label))),
-        )
-      : null,
-    fixedPillar === "6.X.4"
-      ? el(
-          "div",
-          { class: "site-banner" },
-          el(
-            "div",
-            {},
-            el("h2", {}, "台灣 AIDC 選址可行性「五欄紅黃綠燈檢核工作台」"),
-            el("p", {}, "把併網、土地、能效（PUE）、光纖、水資源五欄標準直接串接 Supabase 雲端資料庫；任何候選場址 30 分鐘內完成初判並留存書面查證證據。"),
-          ),
-          el("a", { class: "btn teal", href: "#sites" }, `開啟五欄場址檢核表（${state.siteCount} 筆）→`),
         )
       : null,
     !fixedPillar
       ? el(
           "div",
           {},
-          el(
-            "div",
-            { class: "section-title" },
-            el("span", {}, "6.X AIDC 擴充架構導覽（點擊章節即時篩選會議簡報）"),
-            el("a", { class: "btn sm ghost", href: "#architecture" }, "檢視完整架構說明 →"),
-          ),
+          el("div", { class: "section-title" }, el("span", {}, "6.X AIDC 擴充架構導覽（點擊章節即時篩選會議簡報）"), el("a", { class: "btn sm ghost", href: "#architecture" }, "檢視完整架構說明 →")),
           el(
             "div",
             { class: "pillar-grid" },
@@ -417,12 +454,7 @@ function renderHome(fixedPillar = "") {
                     renderHome();
                   },
                 },
-                el(
-                  "div",
-                  { class: "p-top" },
-                  el("span", { class: "p-code" }, p.code),
-                  el("span", { class: `badge ${cnt > 0 ? "teal" : "slate"}` }, cnt > 0 ? `${cnt} 套簡報` : "預留擴充"),
-                ),
+                el("div", { class: "p-top" }, el("span", { class: "p-code" }, p.code), el("span", { class: `badge ${cnt > 0 ? "teal" : "slate"}` }, cnt > 0 ? `${cnt} 套簡報` : "預留擴充")),
                 el("h3", {}, p.name),
                 el("p", {}, p.desc),
               );
@@ -445,22 +477,23 @@ function renderHome(fixedPillar = "") {
         { class: "chip-row" },
         el("span", { class: "chip-label" }, "熱門關鍵字："),
         HOT_KEYWORDS.map((kw) =>
-          el(
-            "button",
-            {
-              type: "button",
-              class: "chip",
-              onclick: () => {
-                state.query = kw;
-                searchInput.value = kw;
-                refreshResults();
-              },
-            },
-            kw,
-          ),
+          el("button", { type: "button", class: "chip", onclick: () => { state.query = kw; searchInput.value = kw; refreshResults(); } }, kw),
         ),
       ),
     ),
+    fixedPillar === "6.X.4"
+      ? el(
+          "section",
+          { class: "site-banner" },
+          el(
+            "div",
+            {},
+            el("h2", {}, "台灣 AIDC 選址可行性「五欄紅黃綠燈檢核表」"),
+            el("p", {}, "把併網、土地、能效（PUE）、光纖、水資源五欄標準直接串接 Supabase 雲端資料庫；任何候選場址 30 分鐘內完成初判並留存書面查證證據。"),
+          ),
+          el("a", { class: "btn teal", href: "#sites" }, `開啟五欄場址檢核表（${state.siteCount} 筆）→`),
+        )
+      : null,
     resultMeta,
     resultsWrap,
   );
@@ -468,111 +501,61 @@ function renderHome(fixedPillar = "") {
   refreshResults();
 }
 
-/* ---------- 6.X Architecture Overview Page ---------- */
 function renderArchitecture() {
   exitPresentMode();
-  const countByPillar = Object.fromEntries(PILLARS.map((p) => [p.code, state.decks.filter((d) => d.pillar === p.code).length]));
   screen.replaceChildren(
-    el(
-      "div",
-      { class: "page-head" },
-      el(
-        "div",
-        {},
-        el("p", { class: "eyebrow" }, "EXTENSIBLE ARCHITECTURE"),
-        el("h1", { tabindex: "-1" }, "6.X AIDC 擴充式知識與會議簡報架構"),
-        el("p", { class: "intro" }, "完全對應團隊內部「6.X AIDC」五層知識樹設計，所有未來會議簡報皆可直接掛載至對應章節，並自動納入全域關鍵字搜尋與 Supabase RLS 權限控管。"),
-      ),
-      el("a", { class: "btn", href: "#home" }, "← 返回總覽"),
-    ),
-    el(
-      "div",
-      { class: "arch-grid" },
-      PILLARS.map((p) => {
-        const decks = state.decks.filter((d) => d.pillar === p.code);
-        return el(
-          "article",
-          { class: `arch-card ${decks.length ? "active" : ""}` },
-          el(
-            "div",
-            { class: "deck-card-meta" },
-            el("span", { class: "badge blue" }, p.code),
-            el("span", { class: `badge ${decks.length ? "teal" : "slate"}` }, decks.length ? `已收錄 ${decks.length} 套簡報` : "預留擴充槽位"),
-          ),
-          el("h3", {}, p.name),
-          el("p", { class: "summary" }, p.desc),
-          decks.length
-            ? el(
-                "ul",
-                { style: "margin:6px 0 0;padding-left:1.2rem;font-size:0.88rem" },
-                decks.map((d) => el("li", {}, el("a", { href: deckRoute(d.id, 1) }, d.title))),
-              )
-            : el("p", { style: "font-size:0.83rem;color:#64748B;margin-top:4px" }, "尚未收錄會議簡報，可隨時新增並自動於首頁顯示。"),
-          el("div", { style: "margin-top:auto;padding-top:10px" }, el("a", { class: "btn sm", href: `#pillar/${p.code}` }, `進入 ${p.code} 章節 →`)),
-        );
-      }),
-    ),
-    el(
-      "div",
-      { class: "empty-box", style: "margin-top:22px" },
-      el("h3", {}, "如何擴充新增各次會議簡報？"),
-      el("p", {}, "每次新增會議簡報僅需遵循 3 個標準步驟：① 依麥肯錫 SCQA 結構撰寫 600 秒（10 分鐘）繁體中文內容與重繪 SVG；② 指定對應章節代碼（6.X.1～6.X.5）儲存為 JSON；③ 由管理員執行本地發布腳本（publish-decks.ps1）寫入 Supabase「aidc_bm_decks」，網站首頁、分類統計與全域搜尋即時生效，無須重新部署前端。"),
-    ),
+    el("div", { class: "page-head" },
+      el("div", {}, el("p", { class: "eyebrow" }, "EXTENSIBLE ARCHITECTURE"), el("h1", { tabindex: "-1" }, "6.X AIDC 擴充式知識與會議簡報架構"),
+        el("p", { class: "intro" }, "完全對應團隊內部「6.X AIDC」五層知識樹設計，所有未來會議簡報皆可直接掛載至對應章節，並由單一帳號管理平台統一控管權限。")),
+      el("a", { class: "btn", href: "#home" }, "← 返回總覽")),
+    el("div", { class: "arch-grid" }, PILLARS.map((p) => {
+      const decks = state.decks.filter((d) => d.pillar === p.code);
+      return el("article", { class: `arch-card ${decks.length ? "active" : ""}` },
+        el("div", { class: "deck-card-meta" }, el("span", { class: "badge blue" }, p.code),
+          el("span", { class: `badge ${decks.length ? "teal" : "slate"}` }, decks.length ? `已收錄 ${decks.length} 套簡報` : "預留擴充槽位")),
+        el("h3", {}, p.name),
+        el("p", { class: "summary" }, p.desc),
+        decks.length
+          ? el("ul", { style: "margin:6px 0 0;padding-left:1.2rem;font-size:0.88rem" }, decks.map((d) => el("li", {}, el("a", { href: deckRoute(d.id, 1) }, d.title))))
+          : el("p", { style: "font-size:0.83rem;color:#64748B;margin-top:4px" }, "尚未收錄會議簡報，可隨時新增並自動於首頁顯示。"),
+        el("div", { style: "margin-top:auto;padding-top:10px" }, el("a", { class: "btn sm", href: `#pillar/${p.code}` }, `進入 ${p.code} 章節 →`)));
+    })),
+    el("div", { class: "empty-box", style: "margin-top:22px" },
+      el("h3", {}, "單一帳號管理平台整合說明"),
+      el("p", {}, "本網站已全面取消管理員金鑰；固定管理者為 davidyeh@acmepointes.com。未來人員異動、密碼設定或團隊 60 天閱讀金鑰換發，請統一至單一帳號管理平台處理。"),
+      el("div", { style: "margin-top:12px" }, el("a", { class: "btn primary", href: ACCOUNT_ADMIN_URL, target: "_blank", rel: "noopener noreferrer" }, "開啟單一帳號管理平台 ↗"))),
   );
 }
 
-/* ---------- Deck Viewer (McKinsey 10-Min Presentation) ---------- */
 function renderDeck(deck, notes, page, ticket) {
   const index = Math.max(0, Math.min(deck.slides.length - 1, page - 1));
   const slide = deck.slides[index];
   const elapsed = deck.slides.slice(0, index).reduce((n, s) => n + (s.seconds || 0), 0);
   const cue = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 
-  const notesBox = el(
-    "section",
-    { class: "speaker-notes", id: "speaker-notes", hidden: !state.notesOpen },
+  const notesBox = el("section", { class: "speaker-notes", id: "speaker-notes", hidden: !state.notesOpen },
     el("h3", {}, `三段式講者備忘錄（本頁配置 ${slide.seconds} 秒 · ${cue(elapsed)}–${cue(elapsed + slide.seconds)}）`),
-    el("p", {}, slide.notes),
-  );
+    el("p", {}, slide.notes));
 
-  const toggleNotesBtn = btn(
-    state.notesOpen ? "隱藏講稿 (N)" : "開啟講稿 (N)",
-    () => {
-      state.notesOpen = !state.notesOpen;
-      notesBox.hidden = !state.notesOpen;
-      toggleNotesBtn.textContent = state.notesOpen ? "隱藏講稿 (N)" : "開啟講稿 (N)";
-    },
-    { class: "btn sm" },
-  );
+  const toggleNotesBtn = btn(state.notesOpen ? "隱藏講稿 (N)" : "開啟講稿 (N)", () => {
+    state.notesOpen = !state.notesOpen;
+    notesBox.hidden = !state.notesOpen;
+    toggleNotesBtn.textContent = state.notesOpen ? "隱藏講稿 (N)" : "開啟講稿 (N)";
+  }, { class: "btn sm" });
 
-  const presentBtn = btn(
-    state.presentMode ? "退出投影模式 (Esc)" : "進入投影模式 (F)",
-    () => {
-      state.presentMode = !state.presentMode;
-      document.body.classList.toggle("present-mode", state.presentMode);
-      presentBtn.textContent = state.presentMode ? "退出投影模式 (Esc)" : "進入投影模式 (F)";
-    },
-    { class: "btn sm teal" },
-  );
+  const presentBtn = btn(state.presentMode ? "退出投影模式 (Esc)" : "進入投影模式 (F)", () => {
+    state.presentMode = !state.presentMode;
+    document.body.classList.toggle("present-mode", state.presentMode);
+    presentBtn.textContent = state.presentMode ? "退出投影模式 (Esc)" : "進入投影模式 (F)";
+  }, { class: "btn sm teal" });
 
-  const jumpSelect = el(
-    "select",
-    {
-      id: "slide-jump",
-      onchange: (e) => {
-        location.hash = deckRoute(deck.id, Number(e.target.value));
-      },
-    },
-    deck.slides.map((s, i) => el("option", { value: i + 1 }, `P${i + 1}｜${s.stage} — ${s.title.slice(0, 32)}${s.title.length > 32 ? "…" : ""}`)),
-  );
+  const jumpSelect = el("select", { id: "slide-jump", onchange: (e) => { location.hash = deckRoute(deck.id, Number(e.target.value)); } },
+    deck.slides.map((s, i) => el("option", { value: i + 1 }, `P${i + 1}｜${s.stage} — ${s.title.slice(0, 32)}${s.title.length > 32 ? "…" : ""}`)));
   jumpSelect.value = String(index + 1);
 
-  const svgSrc =
-    slide.figure && typeof slide.figure.svg === "string" && slide.figure.svg.startsWith("<svg ")
-      ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(slide.figure.svg)}`
-      : null;
+  const svgSrc = slide.figure && typeof slide.figure.svg === "string" && slide.figure.svg.startsWith("<svg ")
+    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(slide.figure.svg)}` : null;
 
-  // Team Notes Panel (Supabase)
   const notesListEl = el("div", { class: "note-items" });
   const noteFeedback = el("p", { class: "form-msg", role: "status" });
   let currentNotes = [...notes];
@@ -582,222 +565,98 @@ function renderDeck(deck, notes, page, ticket) {
       notesListEl.replaceChildren(el("p", { style: "font-size:0.88rem;color:#64748B" }, "尚無團隊討論或客戶回饋紀錄。歡迎於上方新增第一則備忘，資料將即時同步至 Supabase。"));
       return;
     }
-    notesListEl.replaceChildren(
-      ...currentNotes.map((n) => {
-        const canDelete = state.member.role === "admin" || n.author_key_id === state.member.id;
-        return el(
-          "div",
-          { class: "note-row" },
-          el(
-            "div",
-            {},
-            el(
-              "div",
-              { class: "note-row-meta" },
-              el("span", { class: `badge ${n.category === "decision" ? "teal" : n.category === "action" ? "amber" : n.category === "client_feedback" ? "blue" : "coral"}` }, NOTE_CATEGORIES[n.category] ?? n.category),
-              n.slide_no ? el("a", { href: deckRoute(deck.id, n.slide_no) }, `第 ${n.slide_no} 頁`) : el("span", {}, "全份簡報"),
-              el("span", {}, `記錄人：${n.author_label}`),
-              el("span", {}, formatDateTime(n.created_at)),
-            ),
-            el("p", {}, n.content),
-          ),
-          canDelete
-            ? btn("刪除", async () => {
-                if (!window.confirm("確定刪除此則備忘？")) return;
-                try {
-                  await api("notes.delete", { id: n.id });
-                  currentNotes = currentNotes.filter((item) => item.id !== n.id);
-                  renderNotesList();
-                  noteFeedback.textContent = "已刪除備忘。";
-                } catch {
-                  noteFeedback.textContent = "刪除失敗，請重試。";
-                }
-              }, { class: "btn sm danger" })
-            : null,
-        );
-      }),
-    );
+    notesListEl.replaceChildren(...currentNotes.map((n) => {
+      const canDelete = state.member.role === "admin" || n.author_label === state.member.label;
+      return el("div", { class: "note-row" },
+        el("div", {},
+          el("div", { class: "note-row-meta" },
+            el("span", { class: `badge ${n.category === "decision" ? "teal" : n.category === "action" ? "amber" : n.category === "client_feedback" ? "blue" : "coral"}` }, NOTE_CATEGORIES[n.category] ?? n.category),
+            n.slide_no ? el("a", { href: deckRoute(deck.id, n.slide_no) }, `第 ${n.slide_no} 頁`) : el("span", {}, "全份簡報"),
+            el("span", {}, `記錄人：${n.author_label}`),
+            el("span", {}, formatDateTime(n.created_at))),
+          el("p", {}, n.content)),
+        canDelete ? btn("刪除", async () => {
+          if (!window.confirm("確定刪除此則備忘？")) return;
+          try {
+            await api("notes.delete", { id: n.id });
+            currentNotes = currentNotes.filter((item) => item.id !== n.id);
+            renderNotesList();
+            noteFeedback.textContent = "已刪除備忘。";
+          } catch { noteFeedback.textContent = "刪除失敗，請重試。"; }
+        }, { class: "btn sm danger" }) : null);
+    }));
   };
 
-  const noteCat = el(
-    "select",
-    { id: "note-cat" },
-    Object.entries(NOTE_CATEGORIES).map(([k, v]) => el("option", { value: k }, v)),
-  );
-  const noteSlide = el(
-    "select",
-    { id: "note-slide" },
-    el("option", { value: "" }, "全份簡報"),
-    deck.slides.map((_, i) => el("option", { value: i + 1 }, `第 ${i + 1} 頁`)),
-  );
+  const noteCat = el("select", { id: "note-cat" }, Object.entries(NOTE_CATEGORIES).map(([k, v]) => el("option", { value: k }, v)));
+  const noteSlide = el("select", { id: "note-slide" }, el("option", { value: "" }, "全份簡報"),
+    deck.slides.map((_, i) => el("option", { value: i + 1 }, `第 ${i + 1} 頁`)));
   noteSlide.value = String(index + 1);
-  const noteText = el("input", {
-    id: "note-text",
-    type: "text",
-    maxlength: 1000,
-    required: true,
-    placeholder: "記錄會議決議、待辦分工、客戶提問或 LCOE 補充需求…",
-  });
+  const noteText = el("input", { id: "note-text", type: "text", maxlength: 1000, required: true, placeholder: "記錄會議決議、待辦分工、客戶提問或 LCOE 補充需求…" });
 
-  const noteForm = el(
-    "form",
-    {
-      class: "note-form",
-      onsubmit: async (e) => {
-        e.preventDefault();
-        const text = noteText.value.trim();
-        if (!text) return;
-        noteFeedback.textContent = "正在同步至 Supabase…";
-        try {
-          const { note } = await api("notes.create", {
-            deck_id: deck.id,
-            slide_no: noteSlide.value ? Number(noteSlide.value) : null,
-            category: noteCat.value,
-            content: text,
-          });
-          if (ticket !== navTicket) return;
-          currentNotes = [note, ...currentNotes];
-          noteText.value = "";
-          renderNotesList();
-          noteFeedback.textContent = "已成功寫入 Supabase 團隊備忘。";
-        } catch (err) {
-          if (err.status === 401) clearSession("金鑰已失效，請重新登入。");
-          else noteFeedback.textContent = "寫入失敗，請確認內容後重試。";
-        }
-      },
+  const noteForm = el("form", {
+    class: "note-form",
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const text = noteText.value.trim();
+      if (!text) return;
+      noteFeedback.textContent = "正在同步至 Supabase…";
+      try {
+        const { note } = await api("notes.create", { deck_id: deck.id, slide_no: noteSlide.value ? Number(noteSlide.value) : null, category: noteCat.value, content: text });
+        if (ticket !== navTicket) return;
+        currentNotes = [note, ...currentNotes];
+        noteText.value = "";
+        renderNotesList();
+        noteFeedback.textContent = "已成功寫入 Supabase 團隊備忘。";
+      } catch (err) {
+        if (err.status === 401) clearSession("憑證已失效，請重新登入。");
+        else noteFeedback.textContent = "寫入失敗，請確認內容後重試。";
+      }
     },
-    el("label", { for: "note-cat" }, "分類", noteCat),
-    el("label", { for: "note-slide" }, "對應頁碼", noteSlide),
-    el("label", { for: "note-text" }, "討論／客戶回饋內容", noteText),
-    el("button", { type: "submit", class: "btn primary" }, "新增紀錄"),
-  );
+  }, el("label", { for: "note-cat" }, "分類", noteCat), el("label", { for: "note-slide" }, "對應頁碼", noteSlide),
+    el("label", { for: "note-text" }, "討論／客戶回饋內容", noteText), el("button", { type: "submit", class: "btn primary" }, "新增紀錄"));
 
   renderNotesList();
 
   screen.replaceChildren(
-    el(
-      "div",
-      { class: "deck-nav-bar" },
-      el(
-        "div",
-        { class: "deck-breadcrumb" },
-        el("a", { href: "#home" }, "← 返回總覽"),
-        el("span", {}, "/"),
-        el("a", { href: `#pillar/${deck.pillar}` }, `${deck.pillar} ${deck.pillar_name}`),
-        el("span", {}, "/"),
-        el("strong", {}, deck.title),
-      ),
-      el("div", { class: "deck-tools" }, toggleNotesBtn, presentBtn, btn("列印 / PDF", () => window.print(), { class: "btn sm" })),
-    ),
-    el(
-      "article",
-      { class: "slide-stage" },
-      el(
-        "div",
-        { class: "slide-meta-top" },
+    el("div", { class: "deck-nav-bar" },
+      el("div", { class: "deck-breadcrumb" }, el("a", { href: "#home" }, "← 返回總覽"), el("span", {}, "/"),
+        el("a", { href: `#pillar/${deck.pillar}` }, `${deck.pillar} ${deck.pillar_name}`), el("span", {}, "/"), el("strong", {}, deck.title)),
+      el("div", { class: "deck-tools" }, toggleNotesBtn, presentBtn, btn("列印 / PDF", () => window.print(), { class: "btn sm" }))),
+    el("article", { class: "slide-stage" },
+      el("div", { class: "slide-meta-top" },
         el("span", { class: "eyebrow", style: "margin:0" }, `${slide.stage}　·　${cue(elapsed)}–${cue(elapsed + slide.seconds)} / 10:00`),
-        el("div", { class: "deck-card-meta" }, (slide.badges ?? []).map((b) => el("span", { class: "badge blue" }, b))),
-      ),
+        el("div", { class: "deck-card-meta" }, (slide.badges ?? []).map((b) => el("span", { class: "badge blue" }, b)))),
       el("h1", { tabindex: "-1" }, slide.title),
       el("p", { class: "slide-lead" }, slide.lead),
-      slide.metrics?.length
-        ? el(
-            "div",
-            { class: "kpi-strip" },
-            slide.metrics.map((m) =>
-              el("div", { class: `kpi-box ${m.tone ?? "blue"}` }, el("strong", {}, m.value), el("span", {}, m.label)),
-            ),
-          )
-        : null,
-      svgSrc
-        ? el(
-            "figure",
-            { class: "figure-wrap" },
-            el("img", {
-              src: svgSrc,
-              alt: slide.figure.alt,
-              title: "點擊放大檢視高解析 SVG 圖表",
-              onclick: () => openZoomModal(svgSrc, slide.figure.caption || slide.figure.alt),
-            }),
-            el(
-              "figcaption",
-              {},
-              el("span", {}, slide.figure.caption),
-              el("span", { style: "color:#1968AD;font-weight:700" }, "點擊圖片可全螢幕放大"),
-            ),
-          )
-        : null,
-      el(
-        "div",
-        { class: "points-grid" },
-        slide.points.map(([head, desc]) => el("div", { class: "point-card" }, el("h3", {}, head), el("p", {}, desc))),
-      ),
-      slide.callout
-        ? el(
-            "aside",
-            { class: "callout-box" },
-            el("div", { class: "c-label" }, slide.callout.label),
-            el("div", { class: "c-title" }, slide.callout.title),
-            el("div", { class: "c-body" }, slide.callout.body),
-          )
-        : null,
-      el(
-        "div",
-        { class: "slide-foot" },
-        el("span", {}, `第 ${index + 1} 頁 ／ 共 ${deck.slides.length} 頁（支援鍵盤 ← → 翻頁、N 講稿、F 投影）`),
-        el("progress", { value: index + 1, max: deck.slides.length, "aria-label": "簡報進度" }),
-      ),
-    ),
-    el(
-      "div",
-      { class: "deck-controls" },
+      slide.metrics?.length ? el("div", { class: "kpi-strip" }, slide.metrics.map((m) => el("div", { class: `kpi-box ${m.tone ?? "blue"}` }, el("strong", {}, m.value), el("span", {}, m.label)))) : null,
+      svgSrc ? el("figure", { class: "figure-wrap" },
+        el("img", { src: svgSrc, alt: slide.figure.alt, title: "點擊放大檢視高解析 SVG 圖表", onclick: () => openZoomModal(svgSrc, slide.figure.caption || slide.figure.alt) }),
+        el("figcaption", {}, el("span", {}, slide.figure.caption), el("span", { style: "color:#1968AD;font-weight:700" }, "點擊圖片可全螢幕放大"))) : null,
+      el("div", { class: "points-grid" }, slide.points.map(([head, desc]) => el("div", { class: "point-card" }, el("h3", {}, head), el("p", {}, desc)))),
+      slide.callout ? el("aside", { class: "callout-box" }, el("div", { class: "c-label" }, slide.callout.label), el("div", { class: "c-title" }, slide.callout.title), el("div", { class: "c-body" }, slide.callout.body)) : null,
+      el("div", { class: "slide-foot" }, el("span", {}, `第 ${index + 1} 頁 ／ 共 ${deck.slides.length} 頁（支援鍵盤 ← → 翻頁、N 講稿、F 投影）`),
+        el("progress", { value: index + 1, max: deck.slides.length, "aria-label": "簡報進度" }))),
+    el("div", { class: "deck-controls" },
       btn("← 上一頁", () => { location.hash = deckRoute(deck.id, index); }, { disabled: index === 0 }),
       el("label", { for: "slide-jump" }, "快速跳頁", jumpSelect),
-      btn("下一頁 →", () => { location.hash = deckRoute(deck.id, index + 2); }, { disabled: index === deck.slides.length - 1, class: "btn primary" }),
-    ),
+      btn("下一頁 →", () => { location.hash = deckRoute(deck.id, index + 2); }, { disabled: index === deck.slides.length - 1, class: "btn primary" })),
     notesBox,
-    el(
-      "details",
-      { class: "source-box", open: true },
+    el("details", { class: "source-box", open: true },
       el("summary", {}, "本頁資料來源與口徑標註（嚴格區分公開事實與規劃假設）"),
-      el(
-        "ul",
-        {},
-        (slide.refs ?? []).map((refIdx) => {
-          const src = deck.sources?.[refIdx];
-          if (!src) return null;
-          let safeHref = null;
-          if (src.url) {
-            try {
-              const u = new URL(src.url);
-              if (u.protocol === "https:") safeHref = u.href;
-            } catch {}
-          }
-          return el(
-            "li",
-            {},
-            safeHref
-              ? el("a", { href: safeHref, target: "_blank", rel: "noopener noreferrer" }, src.label)
-              : src.label,
-            ` · ${src.date}`,
-            src.scope ? `（${src.scope}）` : "",
-          );
-        }),
-      ),
-    ),
-    el(
-      "section",
-      { class: "notes-panel" },
+      el("ul", {}, (slide.refs ?? []).map((refIdx) => {
+        const src = deck.sources?.[refIdx];
+        if (!src) return null;
+        let safeHref = null;
+        if (src.url) { try { const u = new URL(src.url); if (u.protocol === "https:") safeHref = u.href; } catch {} }
+        return el("li", {}, safeHref ? el("a", { href: safeHref, target: "_blank", rel: "noopener noreferrer" }, src.label) : src.label, ` · ${src.date}`, src.scope ? `（${src.scope}）` : "");
+      }))),
+    el("section", { class: "notes-panel" },
       el("h3", { style: "font-family:var(--heading);color:var(--navy);font-size:1.15rem" }, "Supabase 團隊討論與客戶回饋紀錄"),
       el("p", { style: "font-size:0.86rem;color:var(--muted);margin-top:4px" }, "團隊成員登入後可即時記錄會議決議、待辦事項或客戶簡報現場回饋，自動儲存於 Supabase 資料庫。"),
-      noteForm,
-      noteFeedback,
-      notesListEl,
-    ),
+      noteForm, noteFeedback, notesListEl),
   );
 }
 
-/* ---------- Cross-Deck Team Notes Overview ---------- */
 async function renderAllNotes(ticket) {
   exitPresentMode();
   const { notes } = await api("notes.list");
@@ -805,51 +664,20 @@ async function renderAllNotes(ticket) {
   const deckMap = Object.fromEntries(state.decks.map((d) => [d.id, d]));
 
   screen.replaceChildren(
-    el(
-      "div",
-      { class: "page-head" },
-      el(
-        "div",
-        {},
-        el("p", { class: "eyebrow" }, "SUPABASE COLLABORATION"),
-        el("h1", { tabindex: "-1" }, "跨簡報團隊討論與客戶回饋彙整"),
-        el("p", { class: "intro" }, "彙整團隊在各場簡報留下的決議、待辦行動與客戶回饋；可點擊對應簡報頁碼直接回溯脈絡。"),
-      ),
-      el("a", { class: "btn", href: "#home" }, "← 返回總覽"),
-    ),
+    el("div", { class: "page-head" },
+      el("div", {}, el("p", { class: "eyebrow" }, "SUPABASE COLLABORATION"), el("h1", { tabindex: "-1" }, "跨簡報團隊討論與客戶回饋彙整"),
+        el("p", { class: "intro" }, "彙整團隊在各場簡報留下的決議、待辦行動與客戶回饋；可點擊對應簡報頁碼直接回溯脈絡。")),
+      el("a", { class: "btn", href: "#home" }, "← 返回總覽")),
     notes.length
-      ? el(
-          "div",
-          { class: "note-items" },
-          notes.map((n) => {
-            const dk = deckMap[n.deck_id];
-            return el(
-              "div",
-              { class: "note-row" },
-              el(
-                "div",
-                {},
-                el(
-                  "div",
-                  { class: "note-row-meta" },
-                  el("span", { class: "badge teal" }, NOTE_CATEGORIES[n.category] ?? n.category),
-                  dk
-                    ? el("a", { href: deckRoute(dk.id, n.slide_no || 1) }, `${dk.title}${n.slide_no ? ` · 第 ${n.slide_no} 頁` : ""}`)
-                    : el("span", {}, n.deck_id),
-                  el("span", {}, `記錄人：${n.author_label}`),
-                  el("span", {}, formatDateTime(n.created_at)),
-                ),
-                el("p", {}, n.content),
-              ),
-            );
-          }),
-        )
-      : el(
-          "div",
-          { class: "empty-box" },
-          el("h3", {}, "目前尚無團隊備忘紀錄"),
-          el("p", {}, "請進入任一套 10 分鐘簡報頁面，於下方「團隊討論與客戶回饋紀錄」新增第一則備忘。"),
-        ),
+      ? el("div", { class: "note-items" }, notes.map((n) => {
+          const dk = deckMap[n.deck_id];
+          return el("div", { class: "note-row" }, el("div", {},
+            el("div", { class: "note-row-meta" }, el("span", { class: "badge teal" }, NOTE_CATEGORIES[n.category] ?? n.category),
+              dk ? el("a", { href: deckRoute(dk.id, n.slide_no || 1) }, `${dk.title}${n.slide_no ? ` · 第 ${n.slide_no} 頁` : ""}`) : el("span", {}, n.deck_id),
+              el("span", {}, `記錄人：${n.author_label}`), el("span", {}, formatDateTime(n.created_at))),
+            el("p", {}, n.content)));
+        }))
+      : el("div", { class: "empty-box" }, el("h3", {}, "目前尚無團隊備忘紀錄"), el("p", {}, "請進入任一套 10 分鐘簡報頁面，於下方「團隊討論與客戶回饋紀錄」新增第一則備忘。")),
   );
 }
 
@@ -857,7 +685,7 @@ async function renderAllNotes(ticket) {
 async function renderSites(ticket) {
   exitPresentMode();
   const { sites } = await api("sites.list");
-  if (ticket !== navTicket || !state.key) return;
+  if (ticket !== navTicket || !state.token) return;
 
   let currentSites = [...(sites ?? [])];
   state.siteCount = currentSites.length;
@@ -1213,7 +1041,7 @@ async function renderSites(ticket) {
 async function renderKeys(ticket) {
   exitPresentMode();
   const { keys, logs } = await api("keys.list");
-  if (ticket !== navTicket || !state.key) return;
+  if (ticket !== navTicket || !state.token) return;
 
   const feedback = el("p", { class: "form-msg", role: "status" });
   const receipt = el("div", { class: "receipt-box", hidden: true });
@@ -1417,46 +1245,31 @@ async function renderKeys(ticket) {
   paintTables(keys, logs);
 }
 
-/* ---------- Router ---------- */
+
+
 async function render() {
-  if (!state.key) return;
+  if (!state.token) return;
   const ticket = ++navTicket;
-  const activeKey = state.key;
   const hash = location.hash.slice(1) || "home";
 
-  const deckMatch = hash.match(/^deck\/([a-z0-9-]{3,64})(?:\/(\d+))?$/);
-  const currentDeckPillar = deckMatch ? state.decks.find((d) => d.id === deckMatch[1])?.pillar : "";
-
-  for (const a of nav.querySelectorAll("a")) {
+  for (const a of nav.querySelectorAll("a[href^='#']")) {
     const h = a.getAttribute("href").slice(1);
-    const active =
-      (h === "home" && (hash === "home" || hash === "")) ||
-      (h === hash) ||
-      (currentDeckPillar && h === `pillar/${currentDeckPillar}`);
+    const active = (h === "home" && (hash === "home" || hash === "")) || h === hash || (h === "pillar/6.X.3" && hash.startsWith("deck/"));
     if (active) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
 
   try {
-    if (hash === "keys") {
-      if (state.member.role !== "admin") {
-        screen.replaceChildren(el("div", { class: "empty-box" }, el("h3", {}, "權限不足"), el("p", {}, "金鑰管理頁僅限管理員存取。")));
-        return;
-      }
-      screen.replaceChildren(el("div", { class: "empty-box" }, el("p", {}, "正在載入金鑰與稽核紀錄…")));
-      await renderKeys(ticket);
-    } else if (hash === "sites") {
-      screen.replaceChildren(el("div", { class: "empty-box" }, el("p", {}, "正在從 Supabase 載入台灣 AIDC 場址五欄檢核表…")));
+    if (hash === "sites") {
+      screen.replaceChildren(el("div", { class: "empty-box" }, el("p", {}, "正在載入 Supabase 五欄場址檢核表…")));
       await renderSites(ticket);
-    } else if (hash === "architecture") {
-      renderArchitecture();
-    } else if (hash === "notes") {
+    } else if (hash === "architecture") renderArchitecture();
+    else if (hash === "notes") {
       screen.replaceChildren(el("div", { class: "empty-box" }, el("p", {}, "正在載入團隊備忘彙整…")));
       await renderAllNotes(ticket);
     } else if (hash.startsWith("pillar/")) {
       const code = decodeURIComponent(hash.slice(7));
-      if (PILLARS.some((p) => p.code === code)) renderHome(code);
-      else renderHome();
+      renderHome(PILLARS.some((p) => p.code === code) ? code : "");
     } else {
       const match = hash.match(/^deck\/([a-z0-9-]{3,64})(?:\/(\d+))?$/);
       if (match) {
@@ -1470,39 +1283,40 @@ async function render() {
     }
     if (ticket === navTicket) screen.querySelector("h1")?.focus();
   } catch (err) {
-    if (ticket !== navTicket || state.key !== activeKey) return;
-    if (err.status === 401) clearSession("金鑰已失效，請重新登入。");
+    if (ticket !== navTicket) return;
+    if (err.status === 401) clearSession("登入憑證已失效，請重新登入。");
     else screen.replaceChildren(el("div", { class: "empty-box" }, el("h3", {}, "載入發生錯誤"), el("p", {}, err.status === 404 ? "找不到指定的簡報。" : "暫時無法連線，請稍後重試。")));
   }
 }
 
-/* ---------- Keyboard Shortcuts ---------- */
 document.addEventListener("keydown", (e) => {
-  if (!state.key || e.altKey || e.ctrlKey || e.metaKey) return;
-  if (e.key === "Escape" && state.presentMode) {
-    exitPresentMode();
-    return;
-  }
+  if (!state.token || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === "Escape" && state.presentMode) { exitPresentMode(); return; }
   if (e.target.closest("input, select, textarea, button, a")) return;
-
   const match = location.hash.match(/^#deck\/([a-z0-9-]+)\/(\d+)$/);
   if (!match) return;
   const deck = state.decks.find((d) => d.id === match[1]);
   if (!deck) return;
   const current = Number(match[2]);
-
-  if (e.key === "ArrowRight" && current < deck.slides.length) {
-    location.hash = deckRoute(deck.id, current + 1);
-  } else if (e.key === "ArrowLeft" && current > 1) {
-    location.hash = deckRoute(deck.id, current - 1);
-  } else if (e.key.toLowerCase() === "n") {
+  if (e.key === "ArrowRight" && current < deck.slides.length) location.hash = deckRoute(deck.id, current + 1);
+  else if (e.key === "ArrowLeft" && current > 1) location.hash = deckRoute(deck.id, current - 1);
+  else if (e.key.toLowerCase() === "n") {
     const notesEl = document.querySelector("#speaker-notes");
-    if (notesEl) {
-      state.notesOpen = !state.notesOpen;
-      notesEl.hidden = !state.notesOpen;
-    }
+    if (notesEl) { state.notesOpen = !state.notesOpen; notesEl.hidden = !state.notesOpen; }
   } else if (e.key.toLowerCase() === "f") {
     state.presentMode = !state.presentMode;
     document.body.classList.toggle("present-mode", state.presentMode);
   }
 });
+
+// Auto-restore existing Supabase Auth session if already signed in
+(async () => {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session?.access_token) {
+    try {
+      await completeLogin(session.access_token, "supabase_auth", false);
+    } catch {
+      await sb.auth.signOut().catch(() => {});
+    }
+  }
+})();
