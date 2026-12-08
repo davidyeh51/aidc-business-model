@@ -4,37 +4,22 @@ import {
   KIND_LABELS,
   NOTE_CATEGORIES,
   PILLARS,
+  SITE_COLUMNS,
+  SITE_REGIONS,
+  SITE_STATUSES,
+  SITE_VERDICTS,
+  calcSiteReadiness,
   findDecks,
-} from "./search.js?v=1";
+} from "./search.js?v=3";
 
 const SUPABASE_URL = "https://cowljafosekwvxithwjd.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNvd2xqYWZvc2Vrd3Z4aXRod2pkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2NTYzODcsImV4cCI6MjA5NDIzMjM4N30.c8YXP7EXDeTOw-mJEmnYZ_DJeZv6Qt6HVDzEf8J2K_I";
 const API_URL = `${SUPABASE_URL}/functions/v1/aidc-business-model`;
-const ACCOUNT_ADMIN_URL = "https://davidyeh51.github.io/account-admin/";
 
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  auth: { persistSession: true, autoRefreshToken: true },
-});
-
-const gate = document.querySelector("#gate");
 const screen = document.querySelector("#screen");
 const nav = document.querySelector("#nav");
-const tabAccount = document.querySelector("#tab-account");
-const tabKey = document.querySelector("#tab-key");
-const accountForm = document.querySelector("#login-account");
-const authEmail = document.querySelector("#auth-email");
-const authPassword = document.querySelector("#auth-password");
-const keyForm = document.querySelector("#login");
-const keyInput = document.querySelector("#access-key");
-const loginMessage = document.querySelector("#login-message");
-const validityEl = document.querySelector("#validity");
-const expiryAlert = document.querySelector("#expiry-alert");
-const expiryAlertText = document.querySelector("#expiry-alert-text");
 
 const state = {
-  token: "",
-  authType: "",
-  member: null,
+  ready: false,
   decks: [],
   siteCount: 0,
   query: "",
@@ -73,19 +58,7 @@ const formatDateTime = (iso) =>
 
 const deckRoute = (id, page = 1) => `#deck/${id}/${page}`;
 
-async function getActiveBearer() {
-  if (state.authType === "supabase_auth") {
-    const { data: { session } } = await sb.auth.getSession();
-    if (session?.access_token) {
-      state.token = session.access_token;
-      return session.access_token;
-    }
-  }
-  return state.token;
-}
-
-async function api(action, payload = {}, explicitToken = null) {
-  const token = explicitToken ?? (await getActiveBearer());
+async function api(action, payload = {}) {
   const response = await fetch(API_URL, {
     method: "POST",
     cache: "no-store",
@@ -93,7 +66,6 @@ async function api(action, payload = {}, explicitToken = null) {
     signal: AbortSignal.timeout(15000),
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify({ ...payload, action }),
   });
@@ -103,159 +75,11 @@ async function api(action, payload = {}, explicitToken = null) {
   return response.json();
 }
 
-function updateValidityUI(member) {
-  if (!member) {
-    validityEl.textContent = "單一帳號管理平台整合 · 團隊金鑰有效期 60 天";
-    expiryAlert.hidden = true;
-    return;
-  }
-  if (member.auth_type === "supabase_auth") {
-    validityEl.textContent = `帳號登入：${member.label}（${member.email} · ${member.role === "admin" ? "系統管理者" : "授權成員"}）`;
-    expiryAlert.hidden = true;
-    return;
-  }
-  const days = member.days_remaining ?? 0;
-  validityEl.textContent = `團隊金鑰：${member.label} ｜ 到期（台北）：${formatDateTime(member.expires_at)}（剩餘 ${days} 天）`;
-  if (days <= 14) {
-    expiryAlertText.textContent = `⚠ 提醒：您的團隊閱讀金鑰將於 ${days} 天後到期（${formatDateTime(member.expires_at)}），請管理者至單一帳號管理平台換發。`;
-    expiryAlert.hidden = false;
-  } else {
-    expiryAlert.hidden = true;
-  }
-}
-
 function exitPresentMode() {
   state.presentMode = false;
   document.body.classList.remove("present-mode");
 }
 
-async function clearSession(message = "管理者請使用 Email + 密碼登入；團隊成員金鑰由單一帳號管理平台統一簽發。") {
-  navTicket += 1;
-  exitPresentMode();
-  if (state.authType === "supabase_auth") {
-    await sb.auth.signOut().catch(() => {});
-  }
-  Object.assign(state, {
-    token: "",
-    authType: "",
-    member: null,
-    decks: [],
-  siteCount: 0,
-    query: "",
-    pillar: "",
-    audience: "",
-    notesOpen: false,
-  });
-  screen.replaceChildren();
-  screen.hidden = true;
-  nav.hidden = true;
-  updateValidityUI(null);
-  gate.hidden = false;
-  keyInput.value = "";
-  authPassword.value = "";
-  loginMessage.textContent = message;
-}
-
-tabAccount.addEventListener("click", () => {
-  tabAccount.classList.add("active");
-  tabKey.classList.remove("active");
-  tabAccount.setAttribute("aria-selected", "true");
-  tabKey.setAttribute("aria-selected", "false");
-  accountForm.hidden = false;
-  keyForm.hidden = true;
-  loginMessage.textContent = "管理者（davidyeh@acmepointes.com）與已建立帳號之團隊成員請由此登入。";
-});
-
-tabKey.addEventListener("click", () => {
-  tabKey.classList.add("active");
-  tabAccount.classList.remove("active");
-  tabKey.setAttribute("aria-selected", "true");
-  tabAccount.setAttribute("aria-selected", "false");
-  keyForm.hidden = false;
-  accountForm.hidden = true;
-  loginMessage.textContent = "已取消管理員金鑰；此入口僅限團隊成員使用 60 天閱讀金鑰。";
-});
-
-async function completeLogin(token, authType, isFreshLogin = true) {
-  const { member, decks, site_count } = await api("catalog", { login: isFreshLogin }, token);
-  Object.assign(state, { token, authType, member, decks, siteCount: Number(site_count) || 0 });
-  gate.hidden = true;
-  nav.hidden = false;
-  screen.hidden = false;
-  document.querySelector("#admin-nav").hidden = member.role !== "admin";
-  updateValidityUI(member);
-  render();
-}
-
-accountForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const submit = accountForm.querySelector("button");
-  submit.disabled = true;
-  loginMessage.textContent = "正在驗證帳號與權限…";
-  try {
-    const { data, error } = await sb.auth.signInWithPassword({
-      email: authEmail.value.trim().toLowerCase(),
-      password: authPassword.value,
-    });
-    if (error) {
-      loginMessage.textContent = error.message === "Invalid login credentials" ? "帳號或密碼錯誤。" : error.message;
-      return;
-    }
-    authPassword.value = "";
-    await completeLogin(data.session.access_token, "supabase_auth", true);
-  } catch (err) {
-    if (err.status === 401) {
-      await sb.auth.signOut().catch(() => {});
-      loginMessage.textContent = "此帳號尚未在本平台授權名單內，請聯繫管理者於「單一帳號管理平台」開通。";
-    } else {
-      loginMessage.textContent = "暫時無法連線至驗證服務，請稍後重試。";
-    }
-  } finally {
-    submit.disabled = false;
-  }
-});
-
-keyForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const submit = keyForm.querySelector("button");
-  const key = keyInput.value.trim();
-  submit.disabled = true;
-  loginMessage.textContent = "正在驗證團隊 60 天金鑰…";
-  try {
-    await completeLogin(key, "key_60d", true);
-    keyInput.value = "";
-  } catch (err) {
-    loginMessage.textContent =
-      err.status === 401
-        ? "金鑰無效、已撤銷、超過 60 天效期，或為已停用之管理員金鑰。"
-        : "暫時無法連線至驗證服務，請稍後重試。";
-  } finally {
-    submit.disabled = false;
-  }
-});
-
-document.querySelector("#logout").addEventListener("click", () => {
-  location.hash = "home";
-  clearSession("已安全登出。");
-});
-
-async function checkSession() {
-  if (!state.token) return;
-  if (state.member?.expires_at && new Date(state.member.expires_at).getTime() <= Date.now()) {
-    clearSession("金鑰已超過 60 天效期，請向管理者取得新換發金鑰。");
-    return;
-  }
-  try {
-    const { member } = await api("session");
-    state.member = member;
-    updateValidityUI(member);
-  } catch (err) {
-    if (err.status === 401) clearSession("登入憑證已失效或遭停用，請重新登入。");
-  }
-}
-
-setInterval(checkSession, 60_000);
-window.addEventListener("focus", checkSession);
 window.addEventListener("hashchange", () => render());
 
 function openZoomModal(src, title) {
@@ -403,10 +227,6 @@ function renderHome(fixedPillar = "") {
   );
   audienceSelect.value = state.audience;
 
-  const authSummary = state.member.auth_type === "supabase_auth"
-    ? ["帳號登入", `權限：${state.member.role === "admin" ? "管理者" : "成員"}（${totalNotes} 則備忘）`]
-    : [`${state.member.days_remaining} 天`, `團隊金鑰剩餘效期（${totalNotes} 則備忘）`];
-
   screen.replaceChildren(
     el(
       "div",
@@ -427,10 +247,22 @@ function renderHome(fixedPillar = "") {
           [
             [state.decks.length, "已上架會議簡報（套）"],
             [totalSlides, "麥肯錫結構頁數（含重繪 SVG）"],
-            ["5 大支柱", "6.X.1–6.X.5 預留擴充框架"],
             [`${state.siteCount} 筆`, "Supabase 場址檢核建檔（6.X.4）"],
-            authSummary,
+            [`${totalNotes} 則`, "Supabase 團隊備忘與決議"],
           ].map(([val, label]) => el("div", { class: "m-item" }, el("strong", {}, val), el("span", {}, label))),
+        )
+      : null,
+    fixedPillar === "6.X.4"
+      ? el(
+          "div",
+          { class: "site-banner" },
+          el(
+            "div",
+            {},
+            el("h2", {}, "台灣 AIDC 選址可行性「五欄紅黃綠燈檢核工作台」"),
+            el("p", {}, "把併網、土地、能效（PUE）、光纖、水資源五欄標準直接串接 Supabase 雲端資料庫；任何候選場址 30 分鐘內完成初判並留存書面查證證據。"),
+          ),
+          el("a", { class: "btn teal", href: "#sites" }, `開啟五欄場址檢核表（${state.siteCount} 筆）→`),
         )
       : null,
     !fixedPillar
@@ -566,7 +398,7 @@ function renderDeck(deck, notes, page, ticket) {
       return;
     }
     notesListEl.replaceChildren(...currentNotes.map((n) => {
-      const canDelete = state.member.role === "admin" || n.author_label === state.member.label;
+      const canDelete = true;
       return el("div", { class: "note-row" },
         el("div", {},
           el("div", { class: "note-row-meta" },
@@ -607,9 +439,8 @@ function renderDeck(deck, notes, page, ticket) {
         noteText.value = "";
         renderNotesList();
         noteFeedback.textContent = "已成功寫入 Supabase 團隊備忘。";
-      } catch (err) {
-        if (err.status === 401) clearSession("憑證已失效，請重新登入。");
-        else noteFeedback.textContent = "寫入失敗，請確認內容後重試。";
+      } catch {
+        noteFeedback.textContent = "寫入失敗，請確認內容後重試。";
       }
     },
   }, el("label", { for: "note-cat" }, "分類", noteCat), el("label", { for: "note-slide" }, "對應頁碼", noteSlide),
@@ -685,7 +516,7 @@ async function renderAllNotes(ticket) {
 async function renderSites(ticket) {
   exitPresentMode();
   const { sites } = await api("sites.list");
-  if (ticket !== navTicket || !state.token) return;
+  if (ticket !== navTicket) return;
 
   let currentSites = [...(sites ?? [])];
   state.siteCount = currentSites.length;
@@ -815,9 +646,8 @@ async function renderSites(ticket) {
           }
           resetForm();
           paintSites();
-        } catch (err) {
-          if (err.status === 401) clearSession("金鑰已失效，請重新登入。");
-          else feedback.textContent = "儲存失敗，請檢查欄位數值（MW 須 > 0、PUE 介於 1.0–3.0）後重試。";
+        } catch {
+          feedback.textContent = "儲存失敗，請檢查欄位數值（MW 須 > 0、PUE 介於 1.0–3.0）後重試。";
         } finally {
           submitBtn.disabled = false;
         }
@@ -914,7 +744,7 @@ async function renderSites(ticket) {
       ...filtered.map((site) => {
         const verdictInfo = SITE_VERDICTS[site.verdict] ?? { label: site.verdict, badge: "slate" };
         const readiness = calcSiteReadiness(site);
-        const canModify = state.member.role === "admin" || site.created_by_key_id === state.member.id;
+        const canModify = true;
 
         return el(
           "article",
@@ -1038,13 +868,18 @@ async function renderSites(ticket) {
 }
 
 async function render() {
-  if (!state.token) return;
+  if (!state.ready) return;
   const ticket = ++navTicket;
   const hash = location.hash.slice(1) || "home";
+  const deckMatch = hash.match(/^deck\/([a-z0-9-]{3,64})(?:\/(\d+))?$/);
+  const currentDeckPillar = deckMatch ? state.decks.find((d) => d.id === deckMatch[1])?.pillar : "";
 
   for (const a of nav.querySelectorAll("a[href^='#']")) {
     const h = a.getAttribute("href").slice(1);
-    const active = (h === "home" && (hash === "home" || hash === "")) || h === hash || (h === "pillar/6.X.3" && hash.startsWith("deck/"));
+    const active =
+      (h === "home" && (hash === "home" || hash === "")) ||
+      h === hash ||
+      (currentDeckPillar && h === `pillar/${currentDeckPillar}`);
     if (active) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
@@ -1061,12 +896,11 @@ async function render() {
       const code = decodeURIComponent(hash.slice(7));
       renderHome(PILLARS.some((p) => p.code === code) ? code : "");
     } else {
-      const match = hash.match(/^deck\/([a-z0-9-]{3,64})(?:\/(\d+))?$/);
-      if (match) {
+      if (deckMatch) {
         screen.replaceChildren(el("div", { class: "empty-box" }, el("p", {}, "正在從 Supabase 載入麥肯錫簡報與重繪 SVG…")));
-        const { deck, notes } = await api("deck", { id: match[1] });
+        const { deck, notes } = await api("deck", { id: deckMatch[1] });
         if (ticket !== navTicket) return;
-        renderDeck(deck, notes ?? [], Number(match[2]) || 1, ticket);
+        renderDeck(deck, notes ?? [], Number(deckMatch[2]) || 1, ticket);
       } else {
         renderHome();
       }
@@ -1074,13 +908,12 @@ async function render() {
     if (ticket === navTicket) screen.querySelector("h1")?.focus();
   } catch (err) {
     if (ticket !== navTicket) return;
-    if (err.status === 401) clearSession("登入憑證已失效，請重新登入。");
-    else screen.replaceChildren(el("div", { class: "empty-box" }, el("h3", {}, "載入發生錯誤"), el("p", {}, err.status === 404 ? "找不到指定的簡報。" : "暫時無法連線，請稍後重試。")));
+    screen.replaceChildren(el("div", { class: "empty-box" }, el("h3", {}, "載入發生錯誤"), el("p", {}, err.status === 404 ? "找不到指定的簡報。" : "暫時無法連線至 Supabase，請稍後重試。")));
   }
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!state.token || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (!state.ready || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === "Escape" && state.presentMode) { exitPresentMode(); return; }
   if (e.target.closest("input, select, textarea, button, a")) return;
   const match = location.hash.match(/^#deck\/([a-z0-9-]+)\/(\d+)$/);
@@ -1099,14 +932,21 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// Auto-restore existing Supabase Auth session if already signed in
+// Direct open access: load catalog immediately on page load
 (async () => {
-  const { data: { session } } = await sb.auth.getSession();
-  if (session?.access_token) {
-    try {
-      await completeLogin(session.access_token, "supabase_auth", false);
-    } catch {
-      await sb.auth.signOut().catch(() => {});
-    }
+  try {
+    const { decks, site_count } = await api("catalog");
+    Object.assign(state, { ready: true, decks: decks ?? [], siteCount: Number(site_count) || 0 });
+    render();
+  } catch {
+    screen.replaceChildren(
+      el(
+        "div",
+        { class: "empty-box" },
+        el("h3", {}, "無法連線至 Supabase 知識庫服務"),
+        el("p", {}, "請重新整理頁面或稍後再試。"),
+        btn("重新載入", () => location.reload(), { class: "btn primary", style: "margin-top:12px" }),
+      ),
+    );
   }
 })();

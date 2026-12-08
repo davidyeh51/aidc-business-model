@@ -4,13 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noindex,nofollow">
-  <meta name="description" content="AIDC Business Model 平台（6.X AIDC）：麥肯錫結構化 10 分鐘簡報、重繪 SVG 圖解、全域關鍵字搜尋、五欄場址檢核表與單一帳號管理平台整合。">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; img-src 'self' data:; connect-src https://cowljafosekwvxithwjd.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="description" content="AIDC Business Model 平台（6.X AIDC）：麥肯錫結構化 10 分鐘簡報、重繪 SVG 圖解、台灣 AIDC 選址五欄檢核工作台與全域關鍵字搜尋。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://cowljafosekwvxithwjd.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>AIDC Business Model｜6.X AIDC 商業模式・可行性評估暨決策平台</title>
   <link rel="icon" href="./assets/mark.svg">
   <link rel="stylesheet" href="./style.css?v=3">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script type="module" src="./app.js?v=3"></script>
 </head>
 <body>
@@ -25,100 +23,40 @@
           <small>6.X AIDC · 商業模式・可行性評估暨決策平台</small>
         </span>
       </a>
-      <nav id="nav" class="topnav" aria-label="主要導覽" hidden>
+      <nav id="nav" class="topnav" aria-label="主要導覽">
         <a href="#home">總覽與搜尋</a>
         <a href="#pillar/6.X.3">6.X.3 商業模式</a>
         <a href="#pillar/6.X.4">6.X.4 可行性評估</a>
         <a href="#sites">場址檢核表</a>
         <a href="#architecture">6.X 擴充架構</a>
         <a href="#notes">團隊備忘</a>
-        <a id="admin-nav" href="https://davidyeh51.github.io/account-admin/" target="_blank" rel="noopener noreferrer" hidden>帳號管理平台 ↗</a>
-        <button class="btn ghost" id="logout" type="button">登出</button>
       </nav>
     </div>
   </header>
 
   <aside class="ribbon" id="ribbon">
     <div class="bound ribbon-inner">
-      <span><b>CONFIDENTIAL</b>　已取消管理員金鑰 · 管理者（davidyeh@acmepointes.com）與團隊請登入驗證</span>
-      <span id="validity">單一帳號管理平台整合 · 團隊金鑰有效期 60 天</span>
+      <span><b>6.X AIDC</b>　涵蓋 6.X.3 商業模式與 6.X.4 可行性評估 · 內含對內策略與對外客戶提案雙版本</span>
+      <span>支援全螢幕投影（F）・三段式講稿（N）・Supabase 即時同步</span>
     </div>
   </aside>
 
-  <div id="expiry-alert" class="expiry-alert" hidden>
-    <div class="bound expiry-alert-inner">
-      <span id="expiry-alert-text"></span>
-      <a href="https://davidyeh51.github.io/account-admin/" target="_blank" rel="noopener noreferrer">請管理者於單一帳號管理平台換發 →</a>
-    </div>
-  </div>
-
   <main id="main" tabindex="-1">
-    <section id="gate" class="gate">
-      <div class="bound gate-grid">
-        <div class="gate-copy">
-          <p class="eyebrow">6.X AIDC · EXECUTIVE ACCESS</p>
-          <h1>AIDC Business Model 平台</h1>
-          <p class="intro">
-            以麥肯錫金字塔架構整理台灣 AIDC 商業模式（6.X.3）與可行性評估（6.X.4），涵蓋對內策略對齊與對外客戶提案雙版本，
-            並內建 Supabase 五欄紅黃綠燈場址檢核表、全域關鍵字檢索、團隊協作備忘與 6.X.1–6.X.5 擴充架構。
-          </p>
-
-          <div class="login-card">
-            <div class="auth-tabs" role="tablist" aria-label="登入方式">
-              <button id="tab-account" type="button" class="auth-tab active" role="tab" aria-selected="true">帳號密碼登入（管理者／成員）</button>
-              <button id="tab-key" type="button" class="auth-tab" role="tab" aria-selected="false">團隊 60 天金鑰登入</button>
-            </div>
-
-            <form id="login-account" class="auth-panel">
-              <label for="auth-email">帳號 Email（管理者：davidyeh@acmepointes.com）</label>
-              <input id="auth-email" type="email" autocomplete="username" required value="davidyeh@acmepointes.com">
-              <label for="auth-password" style="margin-top:10px">登入密碼</label>
-              <div class="login-row">
-                <input id="auth-password" type="password" autocomplete="current-password" required placeholder="請輸入帳號密碼">
-                <button class="btn primary" type="submit">帳號登入</button>
-              </div>
-            </form>
-
-            <form id="login" class="auth-panel" hidden>
-              <label for="access-key">團隊成員 60 天存取金鑰（已取消管理員金鑰）</label>
-              <div class="login-row">
-                <input id="access-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"
-                  required maxlength="80" placeholder="請貼上單一帳號管理平台簽發之 abm_ 金鑰">
-                <button class="btn primary" type="submit">金鑰登入</button>
-              </div>
-            </form>
-
-            <p id="login-message" class="form-msg" role="status">管理者請直接使用 Email + 密碼登入；團隊成員金鑰由單一帳號管理平台統一簽發（60 天換發一次）。</p>
-          </div>
-        </div>
-
-        <aside class="gate-tree" aria-label="6.X AIDC 預留擴充架構">
-          <p class="tree-label">平台擴充架構（對應 6.X AIDC 目錄體系）</p>
-          <div class="tree-root">
-            <span class="tree-folder">6.X AIDC</span>
-            <ul>
-              <li><span class="code">6.X.1</span> 台灣市場趨勢 <span class="badge muted">預留擴充</span></li>
-              <li><span class="code">6.X.2</span> 政策法規 <span class="badge muted">預留擴充</span></li>
-              <li class="active"><span class="code">6.X.3</span> 商業模式 <span class="badge teal">已上線 · 2 套 10 分鐘簡報</span></li>
-              <li class="active"><span class="code">6.X.4</span> 可行性評估 <span class="badge teal">已上線 · 2 套簡報＋場址檢核表</span></li>
-              <li><span class="code">6.X.5</span> 電力系統架構 <span class="badge muted">預留擴充</span></li>
-            </ul>
-          </div>
-          <p class="tree-footnote">由「<a href="https://davidyeh51.github.io/account-admin/" target="_blank" rel="noopener noreferrer" style="color:#A1CE39">GitHub 單一帳號管理平台</a>」統一控管權限（固定管理者：davidyeh@acmepointes.com）。</p>
-        </aside>
+    <section id="screen" class="bound screen">
+      <div class="empty-box">
+        <h3>正在從 Supabase 載入 AIDC 知識庫與簡報目錄…</h3>
+        <p>首次開啟約需 1–2 秒，請稍候。</p>
       </div>
     </section>
-
-    <section id="screen" class="bound screen" hidden></section>
   </main>
 
   <footer class="footer">
     <div class="bound footer-inner">
-      <span>AIDC Business Model 平台（6.X AIDC）· 進能服內部策略暨客戶提案系統</span>
-      <span>GitHub Pages ✕ Supabase Auth ✕ 單一帳號管理平台</span>
+      <span>AIDC Business Model 平台（6.X AIDC）· 進能服策略暨客戶提案系統</span>
+      <span>GitHub Pages 靜態前端 ✕ Supabase 雲端資料整合</span>
     </div>
   </footer>
 
-  <noscript>請開啟 JavaScript 以進行登入驗證並瀏覽簡報。</noscript>
+  <noscript>請開啟 JavaScript 以瀏覽簡報與互動工作台。</noscript>
 </body>
 </html>
